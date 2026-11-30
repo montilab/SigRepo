@@ -88,6 +88,7 @@ reference:
     contents:
       - '`updateCollectionMetadata`'
       - '`updateSignature`'
+      - '`updateSignatureMetadata`'
       - '`updateUser`'
       - '`updateProteomicsFeatureSet`'
       - '`updateTranscriptomicsFeatureSet`'

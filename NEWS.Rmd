@@ -19,6 +19,21 @@ output: rmarkdown::github_document
   `colData` while staying plain base R objects. Code that used the result as
   a matrix needs `$matrix`.
 
+## New
+
+- `updateSignatureMetadata()` corrects the descriptive fields of a stored
+  signature without replacing it (#292). Name any of `phenotype`,
+  `description`, `keywords`, `covariates`, `cutoff_description`, `PMID`,
+  `year`, `sample_type` and `platform`, and only those change: the features,
+  the difexp table, the name, organism, direction type, assay type, owner and
+  visibility are never touched, and the hash key stays the same. Only the
+  owner or an admin may call it, as with `updateSignature()`. A new phenotype
+  is added to the database, an unknown sample type or platform is an error,
+  and the change is one transaction, so a failure changes nothing. It
+  returns, invisibly, one row holding each named field before and after. For
+  a `bi-directional` signature it warns when the new phenotype does not read
+  `<A> vs <B>` for the two group labels.
+
 # SigRepo 1.1.0
 
 ## Breaking changes
