@@ -10,6 +10,8 @@ checkOmicSignature(omic_signature)
 \item{omic_signature}{An OmicSignature object from OmicSignature package}
 }
 \description{
-Check if omic_signature is a valid R6 object
+Check if omic_signature is a valid R6 object. This includes the
+phenotype rule for \code{bi-directional} signatures, see
+\code{\link{addSignature}}.
 }
 \keyword{internal}

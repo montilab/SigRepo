@@ -379,8 +379,110 @@ checkSignatureType <- function(
 
 }
 
+#' @title checkPhenotypeRule
+#' @description Enforce the phenotype rule on a signature table. For a
+#' \code{bi-directional} signature the phenotype must be exactly
+#' \code{<treatment> vs <control>}: the two \code{group_label} values joined by
+#' \code{" vs "}, with the group that carries the positive scores first.
+#' \code{uni-directional} and \code{categorical} signatures are exempt.
+#'
+#' Needs no database connection.
+#' @param phenotype The \code{phenotype} in the signature's metadata.
+#' @param type The \code{type} in the signature's metadata.
+#' @param signature The signature table, with \code{group_label} and,
+#' optionally, \code{score}. Rows whose score is \code{NA}, zero or not a number
+#' are ignored when the order of the two groups is worked out; with no usable
+#' score either order is accepted.
+#' @return \code{TRUE}, invisibly, or an error naming the phenotype to use.
+#'
+#' @keywords internal
+#' @noRd
+checkPhenotypeRule <- function(
+    phenotype,
+    type,
+    signature
+){
+
+  # Only bi-directional signatures are held to the rule ####
+  if(!base::identical(base::trimws(base::tolower(base::as.character(type[1]))), "bi-directional"))
+    return(base::invisible(TRUE))
+
+  rule <- base::paste0(
+    "For a bi-directional signature, 'phenotype' must be '<treatment> vs <control>': ",
+    "the two 'group_label' values joined by ' vs ' (single spaces), with the group ",
+    "that has the positive scores first. See ?addSignature."
+  )
+
+  quote_all <- function(x) base::paste0("'", x, "'", collapse = ", ")
+
+  phenotype <- base::as.character(phenotype[1])
+
+  # Exactly two groups ####
+  group_label <- base::as.character(signature$group_label)
+  labels <- base::sort(base::unique(group_label[!group_label %in% c(NA, "")]))
+
+  if(base::length(labels) != 2){
+    base::stop(
+      "A bi-directional signature must have exactly two distinct 'group_label' values ",
+      "(the treatment and the control); found ", base::length(labels),
+      base::ifelse(base::length(labels) > 0, base::paste0(": ", quote_all(labels)), ""), ".\n",
+      "  If the signature compares more than two groups, or has no direction, set 'type' to ",
+      "'categorical' or 'uni-directional'.\n",
+      "  ", rule,
+      call. = FALSE
+    )
+  }
+
+  # Order of the two groups, read off the score signs ####
+  score <- if("score" %in% base::colnames(signature)){
+    base::suppressWarnings(base::as.numeric(base::as.character(signature$score)))
+  }else{
+    base::rep(NA_real_, base::length(group_label))
+  }
+
+  positive <- base::sort(base::unique(group_label[!base::is.na(score) & score > 0]))
+  negative <- base::sort(base::unique(group_label[!base::is.na(score) & score < 0]))
+
+  if(base::length(positive) > 1 || base::length(negative) > 1 || base::length(base::intersect(positive, negative)) > 0){
+    base::stop(
+      "In a bi-directional signature 'group_label' must follow the score sign: every feature ",
+      "with a positive score carries the treatment label and every feature with a negative ",
+      "score carries the control label.\n",
+      "  Labels on positive scores: ", quote_all(positive), "\n",
+      "  Labels on negative scores: ", quote_all(negative), "\n",
+      "  Fix 'group_label' (or the sign of 'score') first, then set 'phenotype' to ",
+      "'<label with positive scores> vs <label with negative scores>'.",
+      call. = FALSE
+    )
+  }
+
+  if(base::length(positive) == 1){
+    expected <- base::paste(positive, "vs", base::setdiff(labels, positive))
+  }else if(base::length(negative) == 1){
+    expected <- base::paste(base::setdiff(labels, negative), "vs", negative)
+  }else{
+    # No usable scores, so nothing says which group is the treatment
+    expected <- c(base::paste(labels[1], "vs", labels[2]), base::paste(labels[2], "vs", labels[1]))
+  }
+
+  if(!phenotype %in% expected){
+    base::stop(
+      rule, "\n",
+      "  Found:    '", phenotype, "'\n",
+      "  Expected: ", base::paste0("'", expected, "'", collapse = " or "),
+      base::ifelse(base::length(expected) > 1, " (treatment first; the signature has no numeric scores to tell which)", ""),
+      call. = FALSE
+    )
+  }
+
+  return(base::invisible(TRUE))
+
+}
+
 #' @title checkOmicSignature
-#' @description Check if omic_signature is a valid R6 object
+#' @description Check if omic_signature is a valid R6 object. This includes the
+#' phenotype rule for \code{bi-directional} signatures, see
+#' \code{\link{addSignature}}.
 #' @param omic_signature An OmicSignature object from OmicSignature package
 #' 
 #' @keywords internal 
@@ -467,7 +569,10 @@ checkOmicSignature <- function(
   }else if(metadata$type[1] %in% c("uni-directional") && !"group_label" %in% base::colnames(signature)){
     signature <- signature |> dplyr::mutate(group_label = "All Features")
   }
-  
+
+  # Check the phenotype rule: '<treatment> vs <control>' for bi-directional ####
+  checkPhenotypeRule(phenotype = metadata$phenotype[1], type = metadata$type[1], signature = signature)
+
   # Make sure required column fields do not have any empty values ####
   if(base::any(base::is.na(signature[,signature_fields]) == TRUE))
     base::stop(base::sprintf("All required column names in 'signature' of OmicSignature object: %s cannot contain any empty values.", base::paste0(signature_fields, collapse = ", ")))

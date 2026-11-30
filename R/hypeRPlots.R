@@ -398,7 +398,7 @@ plotHypeRMapOne <- function(name, hyp, type, val, pval, fdr, top, similarity_met
 #'
 #' @examples
 #' \dontrun{
-#' SigRepo::plotHypeRMap(hyp, query = "LLFS_Aging_Gene_2023 | Group1", fdr = 0.05)
+#' SigRepo::plotHypeRMap(hyp, query = "LLFS_Aging_Gene_2023 | Older", fdr = 0.05)
 #' }
 #'
 #' @export

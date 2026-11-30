@@ -13,7 +13,7 @@ A list (or Signature object) with the following components:
       \item \code{assay_type}: Type of assay used: \code{"transcriptomics"}.
       \item \code{description}: Study description: Myc haploinsufficient (Myc(+/-)) mice.
       \item \code{type}: Indicates that both up- and down-regulated genes are included (\code{"bi-directional"}).
-      \item \code{phenotype}: Phenotype: \code{"Myc_reduce"}.
+      \item \code{phenotype}: Phenotype: \code{"MYC Reduce vs WT"}.
       \item \code{sample_type}: Tissue: liver.
       \item \code{organism}: Species: \emph{Mus musculus}.
       \item \code{platform}: Transcriptomics by array.
@@ -26,10 +26,10 @@ A list (or Signature object) with the following components:
       \item \code{animal_strain}: Animal strain: C57BL/6.
     }
   }
-  \item{Signature}{A summary of sample groups in the study:
+  \item{Signature}{The signature features, by \code{group_label}:
     \itemize{
-      \item \code{MYC Reduce}: 5 samples (Myc(+/-) mice).
-      \item \code{WT}: 10 samples (wild-type mice).
+      \item \code{MYC Reduce}: 30 features with a positive score (expression higher in Myc(+/-) mice).
+      \item \code{WT}: 78 features with a negative score (expression higher in wild-type mice).
     }
   }
   \item{DifferentialExpressionData}{A numeric data frame or matrix of dimension
