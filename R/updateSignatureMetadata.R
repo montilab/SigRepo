@@ -17,9 +17,16 @@
 #' \code{phenotype}, \code{sample_type} and \code{platform} are looked up as they are when a
 #' signature is uploaded. A phenotype that is not in the database yet is added.
 #' A sample type or platform that is not in the database is an error; see
-#' searchSampleType() and searchPlatform() for the values available. Lookups
-#' ignore case, so a phenotype that differs from an existing one only by case
-#' resolves to the existing one.
+#' searchSampleType() and searchPlatform() for the values available. Those two
+#' lookups ignore case, and the value returned is the stored spelling.
+#'
+#' The database also compares phenotypes without regard to letter case, so it
+#' cannot hold both \code{arecoline vs PBS} and \code{Arecoline vs PBS}. When the new
+#' phenotype differs from a stored one only by case, the stored phenotype is
+#' renamed if this signature is the only one that uses it. If other signatures
+#' use it too, the update stops with an error and nothing is changed, because
+#' renaming it would change those signatures as well. The function never
+#' reports success unless the phenotype stored is exactly the one given.
 #'
 #' For a \code{bi-directional} signature the phenotype is expected to read
 #' \code{<A> vs <B>}, where A and B are the signature's two group labels. A new
@@ -248,11 +255,38 @@ updateSignatureMetadata <- function(
 
     # Look up phenotype id. A new phenotype is added, as on upload ####
     if("phenotype" %in% base::names(fields)){
-      phenotype_statement <- base::paste0("SELECT phenotype_id FROM phenotypes WHERE phenotype = ", quote_string(fields$phenotype))
+      # The phenotypes table compares without regard to case (and accents), so
+      # this also returns a row whose text is not exactly what was asked for
+      phenotype_statement <- base::paste0("SELECT phenotype_id, phenotype FROM phenotypes WHERE phenotype = ", quote_string(fields$phenotype))
       phenotype_id_tbl <- query(phenotype_statement)
-      if(base::nrow(phenotype_id_tbl) == 0){
+      other_signatures <- 0
+      if(base::nrow(phenotype_id_tbl) > 0){
+        other_signatures <- query(base::paste0(
+          "SELECT COUNT(*) AS n FROM signatures WHERE phenotype_id = ", quote_string(phenotype_id_tbl$phenotype_id[1]),
+          " AND signature_id <> ", quote_string(signature_id)
+        ))$n[1]
+      }
+      action <- phenotype_row_action(
+        stored = phenotype_id_tbl$phenotype,
+        asked = fields$phenotype,
+        other_signatures = other_signatures
+      )
+      if(action == "add"){
         query(base::paste0("INSERT INTO phenotypes (phenotype) VALUES (", quote_string(fields$phenotype), ")"))
         phenotype_id_tbl <- query(phenotype_statement)
+      }else if(action == "rename"){
+        # Only this signature uses the row, so correcting its text changes
+        # nothing else. A second row is not possible: the unique key on
+        # phenotypes.phenotype treats the two spellings as the same value.
+        query(base::paste0(
+          "UPDATE phenotypes SET phenotype = ", quote_string(fields$phenotype),
+          " WHERE phenotype_id = ", quote_string(phenotype_id_tbl$phenotype_id[1])
+        ))
+      }else if(action == "refuse"){
+        base::stop(base::sprintf(
+          "phenotype = '%s' differs only by letter case or accents from the phenotype '%s' already in the database, which %s other signature(s) use. The database cannot hold both spellings, and renaming the existing phenotype would change those signatures too. Use '%s' as it is stored, or ask an admin to rename the phenotype for all of them.\n",
+          fields$phenotype, phenotype_id_tbl$phenotype[1], other_signatures, phenotype_id_tbl$phenotype[1]
+        ))
       }
       values$phenotype_id <- phenotype_id_tbl$phenotype_id[1]
     }
@@ -276,6 +310,19 @@ updateSignatureMetadata <- function(
     query(build_signature_metadata_update_sql(conn = conn, signature_id = signature_id, values = values))
 
     after <- read_signature()
+
+    # What is stored now must be exactly what was asked for. Sample type and
+    # platform are left out: they resolve to an existing row without regard to
+    # case, as on upload, and the returned row shows the stored spelling ####
+    asked_for <- fields[base::setdiff(base::names(fields), c("PMID", "year", "sample_type", "platform"))]
+    not_applied <- base::names(asked_for)[!base::vapply(
+      base::names(asked_for),
+      function(field) base::identical(base::as.character(after[[field]][1]), asked_for[[field]]),
+      base::logical(1)
+    )]
+    if(base::length(not_applied) > 0){
+      base::stop(base::sprintf("The database did not store the value given for: %s.\n", base::paste0(not_applied, collapse = ", ")))
+    }
 
     DBI::dbCommit(conn)
 
@@ -454,5 +501,30 @@ phenotype_matches_group_labels <- function(phenotype, group_labels){
     base::paste(group_labels[1], "vs", group_labels[2]),
     base::paste(group_labels[2], "vs", group_labels[1])
   )
+
+}
+
+#' What to do with the phenotypes row a new phenotype resolves to
+#'
+#' The phenotypes table compares text without regard to case or accents, and
+#' its unique key does the same. So a phenotype such as 'Arecoline vs PBS'
+#' finds the row 'arecoline vs PBS', and a second row cannot be added beside
+#' it. Pointing the signature at the row as it is would leave the stored text
+#' unchanged while the update reported success.
+#'
+#' @param stored The text of the row the lookup returned; length 0 if none.
+#' @param asked The phenotype that was asked for.
+#' @param other_signatures How many other signatures use that row.
+#' @return "add" (no row yet), "use" (the row holds exactly this text),
+#'   "rename" (the text differs and no other signature uses the row) or
+#'   "refuse" (the text differs and other signatures use the row).
+#' @noRd
+phenotype_row_action <- function(stored, asked, other_signatures){
+
+  if(base::length(stored) == 0) return("add")
+
+  if(base::identical(base::as.character(stored[1]), asked)) return("use")
+
+  if(base::as.numeric(other_signatures) == 0) "rename" else "refuse"
 
 }

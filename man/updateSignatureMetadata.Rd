@@ -72,9 +72,16 @@ is changed.
 \code{phenotype}, \code{sample_type} and \code{platform} are looked up as they are when a
 signature is uploaded. A phenotype that is not in the database yet is added.
 A sample type or platform that is not in the database is an error; see
-searchSampleType() and searchPlatform() for the values available. Lookups
-ignore case, so a phenotype that differs from an existing one only by case
-resolves to the existing one.
+searchSampleType() and searchPlatform() for the values available. Those two
+lookups ignore case, and the value returned is the stored spelling.
+
+The database also compares phenotypes without regard to letter case, so it
+cannot hold both \code{arecoline vs PBS} and \code{Arecoline vs PBS}. When the new
+phenotype differs from a stored one only by case, the stored phenotype is
+renamed if this signature is the only one that uses it. If other signatures
+use it too, the update stops with an error and nothing is changed, because
+renaming it would change those signatures as well. The function never
+reports success unless the phenotype stored is exactly the one given.
 
 For a \code{bi-directional} signature the phenotype is expected to read
 \code{<A> vs <B>}, where A and B are the signature's two group labels. A new

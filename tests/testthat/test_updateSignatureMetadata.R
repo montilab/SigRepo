@@ -122,3 +122,26 @@ test_that("anything else does not match", {
   expect_false(matches_labels("Older vs Older", "Older"))
   expect_false(matches_labels("Older vs Younger", character()))
 })
+
+# A phenotype the database already holds under different letter case ####
+# The phenotypes table compares without regard to case, so 'arecoline vs PBS'
+# and 'Arecoline vs PBS' are one row. Pointing the signature at that row would
+# report success while the stored text stayed as it was.
+
+row_action <- function(...) SigRepo:::phenotype_row_action(...)
+
+test_that("a phenotype that is not stored yet is added", {
+  expect_identical(row_action(stored = character(), asked = "Arecoline vs PBS", other_signatures = 0), "add")
+})
+
+test_that("a phenotype stored with exactly this text is used as it is", {
+  expect_identical(row_action(stored = "Arecoline vs PBS", asked = "Arecoline vs PBS", other_signatures = 12), "use")
+})
+
+test_that("a stored phenotype that differs only by case is renamed when no other signature uses it", {
+  expect_identical(row_action(stored = "arecoline vs PBS", asked = "Arecoline vs PBS", other_signatures = 0), "rename")
+})
+
+test_that("a stored phenotype that differs only by case is refused when other signatures use it", {
+  expect_identical(row_action(stored = "arecoline vs PBS", asked = "Arecoline vs PBS", other_signatures = 3), "refuse")
+})

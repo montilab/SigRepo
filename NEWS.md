@@ -25,8 +25,10 @@
   the same. Only the owner or an admin may call it, as with
   `updateSignature()`. A new phenotype is added to the database, an
   unknown sample type or platform is an error, and the change is one
-  transaction, so a failure changes nothing. It returns, invisibly, one
-  row holding each named field before and after. For a `bi-directional`
+  transaction, so a failure changes nothing. A phenotype that differs
+  from a stored one only by letter case renames the stored one when no
+  other signature uses it, and is an error otherwise. It returns,
+  invisibly, one row holding each named field before and after. For a `bi-directional`
   signature it warns when the new phenotype does not read `<A> vs <B>`
   for the two group labels.
 

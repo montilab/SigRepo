@@ -127,3 +127,50 @@ test_that("a failing updateSignatureMetadata changes nothing", {
   )
   expect_identical(signature_row(test_conn, id), row_before)
 })
+
+phenotype_text <- function(test_conn, id) metadata_db_query(test_conn, base::sprintf(
+  "SELECT p.phenotype FROM signatures s JOIN phenotypes p ON p.phenotype_id = s.phenotype_id WHERE s.signature_id = %d", id
+))$phenotype
+
+test_that("a phenotype change that differs only by letter case is applied", {
+  test_conn <- metadata_test_conn()
+  id <- upload_metadata_fixture(test_conn)
+  on.exit(base::try(SigRepo::deleteSignature(conn_handler = test_conn, signature_id = id, verbose = FALSE), silent = TRUE), add = TRUE)
+
+  # A phenotype only this signature uses, in lower case first
+  tag <- base::sample.int(1e6, 1)
+  lower <- base::sprintf("casetest%d vs wt", tag)
+  proper <- base::sprintf("CaseTest%d vs WT", tag)
+  on.exit(base::try(SigRepo::deletePhenotype(conn_handler = test_conn, phenotype = proper, verbose = FALSE), silent = TRUE), add = TRUE)
+
+  base::suppressWarnings(SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = lower, verbose = FALSE))
+  expect_identical(phenotype_text(test_conn, id), lower)
+
+  changes <- base::suppressWarnings(SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = proper, verbose = FALSE))
+
+  expect_identical(changes$phenotype_before, lower)
+  expect_identical(changes$phenotype_after, proper)
+  expect_identical(phenotype_text(test_conn, id), proper)
+  # The row was renamed, not duplicated
+  expect_equal(metadata_db_query(test_conn, base::sprintf("SELECT COUNT(*) AS n FROM phenotypes WHERE phenotype = '%s'", proper))$n, 1)
+})
+
+test_that("a case only phenotype change is refused when other signatures share the phenotype", {
+  test_conn <- metadata_test_conn()
+  id <- upload_metadata_fixture(test_conn)
+  on.exit(base::try(SigRepo::deleteSignature(conn_handler = test_conn, signature_id = id, verbose = FALSE), silent = TRUE), add = TRUE)
+  other_id <- upload_metadata_fixture(test_conn)
+  on.exit(base::try(SigRepo::deleteSignature(conn_handler = test_conn, signature_id = other_id, verbose = FALSE), silent = TRUE), add = TRUE)
+
+  # Both uploads carry the fixture's phenotype, 'Myc_reduce'
+  row_before <- signature_row(test_conn, id)
+  expect_identical(phenotype_text(test_conn, id), "Myc_reduce")
+
+  expect_error(
+    base::suppressWarnings(SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = "MYC_REDUCE", verbose = FALSE)),
+    "differs only by letter case"
+  )
+  expect_identical(signature_row(test_conn, id), row_before)
+  expect_identical(phenotype_text(test_conn, id), "Myc_reduce")
+  expect_identical(phenotype_text(test_conn, other_id), "Myc_reduce")
+})
