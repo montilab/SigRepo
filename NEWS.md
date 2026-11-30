@@ -1,5 +1,51 @@
 # SigRepo (development version)
 
+## New features
+
+- `mapOrthologs()` translates feature ids between mouse and human
+  through the new `gene_orthologs` reference table, loaded from
+  babelgene (which ships its ortholog tables offline) with
+  `updateOrthologFeatureSet()` or the API route `/update_orthologs`. A
+  UniProt accession or Ensembl gene id first resolves to its gene symbol
+  through the reference table of its own organism, the symbol (or an
+  Entrez id directly) joins the ortholog table, and the other species
+  comes back as symbol, Ensembl and Entrez id with babelgene’s support
+  count and an `ambiguous` flag; unmapped ids stay in the result as `NA`
+  rows so coverage is visible. `addOrthologFeatureSet()` is the insert
+  half of the loader. Note that proteomics symbols come from UniProt’s
+  gene names, which differ from the MGI symbols babelgene uses for some
+  genes (mouse p53 is `Tp53` in UniProt and `Trp53` in MGI), so such
+  accessions resolve to a symbol but do not cross; on the development
+  stack 76 percent of mouse proteomics symbols have an ortholog (#280).
+- `compareSignatures()` gains `map_orthologs` and `ortholog_target`.
+  With `map_orthologs = TRUE`, signatures from another organism are
+  translated onto the target organism’s id space before the comparison
+  (Ensembl gene ids when the target signatures carry them, gene symbols
+  otherwise, in which case target signatures with accession ids are
+  resolved to symbols as well). Each feature expands to all its
+  orthologs, duplicates within a signature collapse to the strongest
+  score, unmapped features are dropped and counted in the verbose
+  output, and translated copies are renamed with a `_to_<organism>`
+  suffix. A signature that cannot be translated (none of its features
+  map, or a bi-directional signature loses every feature of one
+  direction) is left out with a warning naming it, and the comparison
+  runs on the rest; only when too few signatures remain is it an error.
+  The default is unchanged, and the function now says when the organisms
+  differ and are being compared as plain strings (#280).
+- `mapMetabolites()` converts metabolite names or identifiers between
+  HMDB, PubChem, ChEBI, KEGG, METLIN and SMILES through MetaboAnalyst’s
+  public compound-mapping service, with no login and no new dependency.
+  Give it a character vector and the namespace it is in (`from = "name"`
+  by default), and it returns one row per distinct input, in input
+  order, with a `matched` flag and the canonical compound name. It is
+  the step to run before `addMetabolomicsSignatureSet()` when a
+  signature arrives with compound names or KEGG, PubChem or ChEBI ids,
+  since SigRepo’s metabolite reference is RefMet-centred with HMDB,
+  SMILES and InChIKey cross-references. Long lists go in chunks of 200.
+  When tested on 2026-10-15 only name queries returned matches; the
+  identifier input types MetaboAnalyst documents are passed through as
+  documented but came back unmatched (#281, serves \#171).
+
 ## Breaking changes
 
 - `mergeDifexp()` returns a list of `matrix` and `metadata` instead of a
@@ -14,21 +60,6 @@
   SummarizedExperiment’s assay and `colData` while staying plain base R
   objects. Code that used the result as a matrix needs `$matrix`.
 
-## New
-
-- `mapMetabolites()` converts metabolite names or identifiers between
-  HMDB, PubChem, ChEBI, KEGG, METLIN and SMILES through MetaboAnalyst’s
-  public compound-mapping service, with no login and no new dependency.
-  Give it a character vector and the namespace it is in (`from = "name"`
-  by default), and it returns one row per distinct input, in input
-  order, with a `matched` flag and the canonical compound name. It is
-  the step to run before `addMetabolomicsSignatureSet()` when a
-  signature arrives with compound names or KEGG, PubChem or ChEBI ids,
-  since SigRepo’s metabolite reference is RefMet-centred with HMDB,
-  SMILES and InChIKey cross-references. Long lists go in chunks of 200.
-  When tested on 2026-10-15 only name queries returned matches; the
-  identifier input types MetaboAnalyst documents are passed through as
-  documented but came back unmatched (#281, serves \#171).
 
 # SigRepo 1.1.0
 
@@ -366,3 +397,31 @@ interface.
   `checkDBTable()` reads `SHOW TABLES` by position, so seeding and
   lookups work on a database with any name (#245,
   montilab/SigRepo\_Server#130).
+- Breaking: the signature-type and platform fields follow the server’s
+  renamed schema. The `direction_types` data object is now
+  `signature_types` and `checkDirectionType()` is now
+  `checkSignatureType()`; the `platform_name` argument of
+  `searchSignature()`, `searchPlatform()` and `deletePlatform()`, and
+  the `platform_name` input column of `addPlatform()`, are now
+  `platform`, with no deprecated alias. Metadata is read and written as
+  `type` and `platform`, so `getSignature()` and
+  `createOmicCollection()` no longer silently drop a signature’s
+  platform. Needs OmicSignature &gt;= 1.4.0 (#242).
+- `updateSignature()` is limited to the signature’s owner or an admin,
+  checked before anything changes, so a shared editor can no longer
+  leave a signature with no features or access rows. A failed update now
+  restores the users and collections the signature was shared with
+  (#214, \#215).
+- `compareSignatures()` ranks by the `pvalue` column when a ranking
+  signature has no `p_value`, and by `adj_p` with a warning when it has
+  neither, for `ks_rank`, `ks_score` and `gsea` (#212).
+- Client fixes: feature-name searches in `searchProteomicsFeatureSet()`
+  and `searchGeneticVariantsFeatureSet()` return `organism_id`;
+  `updateSignature()` and `addSignatureWithID()` upload the difexp
+  again; `checkTableInput()` replaces every missing value and fills a
+  missing uni-directional `group_label` with “All Features”;
+  `createOmicSignature()` takes the difexp’s `feature_name` spelling
+  when it differs from the reference only in case; connections are
+  closed on error paths too (#202-#209).
+- Lookups use the database indexes while matching exactly as before,
+  which makes `getSignature()` and other reads much faster (#200).
