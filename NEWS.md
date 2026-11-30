@@ -2,6 +2,11 @@
 
 ## New features
 
+- The compare tutorial (`vignette("compare-tutorial")`) walks through
+  searching SigRepo for signatures, comparing them with
+  `compareSignatures()` by each method, as one list and as query
+  against reference, reading the result and drawing it with
+  `OmicSignature::signature_similarity_heatmap()`.
 - `mapOrthologs()` translates feature ids between mouse and human
   through the new `gene_orthologs` reference table, loaded from
   babelgene (which ships its ortholog tables offline) with
