@@ -1,4 +1,4 @@
-# SigRepo (development version)
+# SigRepo 1.2.0
 
 ## New features
 
