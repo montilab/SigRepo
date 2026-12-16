@@ -36,13 +36,23 @@ feature_rows <- function(test_conn, id) metadata_db_query(test_conn, base::sprin
 
 test_that("updateSignatureMetadata changes only the named fields and leaves features and difexp alone", {
   test_conn <- metadata_test_conn()
+
+  # Phenotypes this test may add (the upload adds the fixture's, the legacy
+  # step below may add 'Myc_reduce'); take them out again afterwards where the
+  # test account is allowed to (deletePhenotype() needs an admin). The checks
+  # come before the upload, the cleanups after the signature's deletion.
+  phenotype_absent <- function(p) base::nrow(metadata_db_query(test_conn, base::sprintf("SELECT 1 FROM phenotypes WHERE phenotype = '%s'", p))) == 0
+  rule_is_new <- phenotype_absent("MYC Reduce vs WT")
+  legacy_is_new <- phenotype_absent("Myc_reduce")
+
   id <- upload_metadata_fixture(test_conn)
   on.exit(base::try(SigRepo::deleteSignature(conn_handler = test_conn, signature_id = id, verbose = FALSE), silent = TRUE), add = TRUE)
+  on.exit(if(rule_is_new) base::try(SigRepo::deletePhenotype(conn_handler = test_conn, phenotype = "MYC Reduce vs WT", verbose = FALSE), silent = TRUE), add = TRUE)
+  on.exit(if(legacy_is_new) base::try(SigRepo::deletePhenotype(conn_handler = test_conn, phenotype = "Myc_reduce", verbose = FALSE), silent = TRUE), add = TRUE)
 
-  # The phenotype is new to the fixture data; take it out again where the test
-  # account is allowed to (deletePhenotype() needs an admin).
-  phenotype_is_new <- base::nrow(metadata_db_query(test_conn, "SELECT 1 FROM phenotypes WHERE phenotype = 'MYC Reduce vs WT'")) == 0
-  on.exit(if(phenotype_is_new) base::try(SigRepo::deletePhenotype(conn_handler = test_conn, phenotype = "MYC Reduce vs WT", verbose = FALSE), silent = TRUE), add = TRUE)
+  # The upload now has to follow the phenotype rule (#291), so give the
+  # signature the free text phenotype a legacy stored signature carries.
+  base::suppressWarnings(SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = "Myc_reduce", verbose = FALSE))
 
   row_before <- signature_row(test_conn, id)
   features_before <- feature_rows(test_conn, id)
@@ -81,10 +91,11 @@ test_that("updateSignatureMetadata changes only the named fields and leaves feat
 
 test_that("updateSignatureMetadata warns when a two group phenotype does not match the group labels", {
   test_conn <- metadata_test_conn()
+  legacy_is_new <- base::nrow(metadata_db_query(test_conn, "SELECT 1 FROM phenotypes WHERE phenotype = 'Myc_reduce'")) == 0
   id <- upload_metadata_fixture(test_conn)
   on.exit(base::try(SigRepo::deleteSignature(conn_handler = test_conn, signature_id = id, verbose = FALSE), silent = TRUE), add = TRUE)
+  on.exit(if(legacy_is_new) base::try(SigRepo::deletePhenotype(conn_handler = test_conn, phenotype = "Myc_reduce", verbose = FALSE), silent = TRUE), add = TRUE)
 
-  # An existing phenotype, so the test adds nothing to the phenotypes table
   expect_warning(
     SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = "Myc_reduce", verbose = FALSE),
     "does not read '<A> vs <B>'"
@@ -162,15 +173,15 @@ test_that("a case only phenotype change is refused when other signatures share t
   other_id <- upload_metadata_fixture(test_conn)
   on.exit(base::try(SigRepo::deleteSignature(conn_handler = test_conn, signature_id = other_id, verbose = FALSE), silent = TRUE), add = TRUE)
 
-  # Both uploads carry the fixture's phenotype, 'Myc_reduce'
+  # Both uploads carry the fixture's phenotype, 'MYC Reduce vs WT'
   row_before <- signature_row(test_conn, id)
-  expect_identical(phenotype_text(test_conn, id), "Myc_reduce")
+  expect_identical(phenotype_text(test_conn, id), "MYC Reduce vs WT")
 
   expect_error(
-    base::suppressWarnings(SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = "MYC_REDUCE", verbose = FALSE)),
+    base::suppressWarnings(SigRepo::updateSignatureMetadata(conn_handler = test_conn, signature_id = id, phenotype = "myc reduce vs wt", verbose = FALSE)),
     "differs only by letter case"
   )
   expect_identical(signature_row(test_conn, id), row_before)
-  expect_identical(phenotype_text(test_conn, id), "Myc_reduce")
-  expect_identical(phenotype_text(test_conn, other_id), "Myc_reduce")
+  expect_identical(phenotype_text(test_conn, id), "MYC Reduce vs WT")
+  expect_identical(phenotype_text(test_conn, other_id), "MYC Reduce vs WT")
 })

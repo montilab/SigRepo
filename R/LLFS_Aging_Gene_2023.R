@@ -12,7 +12,7 @@
 #'       \item \code{adj_p_cutoff}: Adjusted p-value cutoff used for differential expression (0.01).
 #'       \item \code{assay_type}: Type of assay used: \code{"transcriptomics"}.
 #'       \item \code{type}: Indicates that both up- and down-regulated genes are included (\code{"bi-directional"}).
-#'       \item \code{phenotype}: Phenotype: \code{"Aging"}.
+#'       \item \code{phenotype}: Phenotype: \code{"Older vs Younger"}.
 #'       \item \code{organism}: Species: \emph{Homo sapiens}.
 #'       \item \code{sample_type}: Tissue: blood.
 #'       \item \code{platform}: Transcriptomics by array.
@@ -24,10 +24,10 @@
 #'         sex, fold change (fc), education, percent intergenic, principal components 1–4 (PC1–4), and GRM.
 #'     }
 #'   }
-#'   \item{Signature}{A summary of sample groups in the study:
+#'   \item{Signature}{The signature features, by \code{group_label}:
 #'     \itemize{
-#'       \item \code{Group1}: 82 samples.
-#'       \item \code{Group2}: 87 samples.
+#'       \item \code{Older}: 82 features with a positive score (expression higher at older age).
+#'       \item \code{Younger}: 87 features with a negative score (expression higher at younger age).
 #'     }
 #'   }
 #'   \item{DifferentialExpressionData}{A numeric data frame or matrix of dimension

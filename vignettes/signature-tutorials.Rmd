@@ -117,6 +117,7 @@ __IMPORTANT NOTE:__
 
 - User `MUST HAVE` an `editor` or `admin` account to use this function. 
 - A signature `MUST BE` an R6 object obtained from `OmicSignature::OmicSignature()`
+- The `phenotype` of a `bi-directional` signature `MUST BE` `<treatment> vs <control>`: the two `group_label` values of the signature joined by ` vs `, with the group that has the positive scores first, e.g., `"MYC Reduce vs WT"` or `"Older vs Younger"`. `uni-directional` and `categorical` signatures are exempt. See the `Phenotype rule` section of `?addSignature`.
 
 ## **Example 1**: Upload `LLFS_Aging_Gene_2023` signature
 
@@ -155,7 +156,7 @@ metadata <- OmicSignature::createMetadata(
   organism = "Mus musculus",
   type = "bi-directional",
   assay_type = "transcriptomics",
-  phenotype = "Myc_reduce",
+  phenotype = "MYC Reduce vs WT",
 
   # optional and recommended:
   covariates = "none",
@@ -352,7 +353,7 @@ metadata_revised <- OmicSignature::createMetadata(
   organism = "Mus musculus",
   type = "bi-directional",
   assay_type = "transcriptomics",
-  phenotype = "Myc_reduce",
+  phenotype = "MYC Reduce vs WT",
 
   # optional and recommended:
   covariates = "none",

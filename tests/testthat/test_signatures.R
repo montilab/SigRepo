@@ -219,7 +219,7 @@ test_that("searchSignature filters by phenotype", {
 
   phenotype_search <- SigRepo::searchSignature(
     conn_handler = test_conn,
-    phenotype = "Myc_reduce",
+    phenotype = "MYC Reduce vs WT",
     verbose = FALSE
   )
 

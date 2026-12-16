@@ -42,6 +42,37 @@ return the ID generated for the newly uploaded signature. Defaults to 'FALSE'.}
 \description{
 Add signature to database
 }
+\section{Phenotype rule}{
+
+The \code{phenotype} of a signature says which two groups it compares, and
+the upload is refused when it does not follow these rules.
+\enumerate{
+  \item For \code{type = "bi-directional"}, \code{phenotype} is exactly
+  \code{<treatment> vs <control>}: the two \code{group_label} values of the
+  signature, spelled the same way, joined by \code{" vs "} with single
+  spaces, treatment first. Positive scores mean higher in the treatment, so
+  every feature with a positive score carries the treatment label and every
+  feature with a negative score carries the control label. Example:
+  \code{"MYC Reduce vs WT"} with \code{group_label} values
+  \code{"MYC Reduce"} and \code{"WT"}.
+  \item For a continuous trait the high end plays the treatment, for example
+  \code{"Older vs Younger"}.
+  \item Where neither group is a control, the group with the positive scores
+  goes first.
+  \item \code{uni-directional} and \code{categorical} signatures are exempt.
+  Their \code{phenotype} is a short name for the feature set, or the name of
+  the grouping variable.
+}
+A bi-directional signature must therefore have exactly two distinct
+\code{group_label} values. Features whose score is \code{NA} or zero are
+ignored when the order is checked, and a signature with no numeric scores is
+accepted with its two labels in either order. \code{vs.}, \code{versus},
+\code{_vs_} and descriptive text such as \code{"Aging"} are rejected; the
+error message shows the phenotype that was expected. The same check applies
+to \code{\link{updateSignature}} and to every signature of a collection
+added with \code{\link{addCollection}}.
+}
+
 \examples{
 
 \dontrun{

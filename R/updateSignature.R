@@ -49,6 +49,16 @@ updateSignature <- function(
   # Whether to print the diagnostic messages
   SigRepo::print_messages(verbose = verbose)
 
+  # Check the phenotype rule before anything is connected to or deleted ####
+  # Only the replacement is checked; the stored original is restored as is.
+  if(methods::is(omic_signature, "OmicSignature")){
+    checkPhenotypeRule(
+      phenotype = omic_signature$metadata$phenotype,
+      type = omic_signature$metadata$type,
+      signature = omic_signature$signature
+    )
+  }
+
   # Establish user connection ###
   conn <- SigRepo::conn_init(conn_handler)
   on.exit(conn_close(conn), add = TRUE)

@@ -80,6 +80,25 @@ output: rmarkdown::github_document
   column. The pair plays the role of a SummarizedExperiment's assay and
   `colData` while staying plain base R objects. Code that used the result as
   a matrix needs `$matrix`.
+- `addSignature()`, `updateSignature()` and `addCollection()` now enforce the
+  phenotype rule (#291). For a `bi-directional` signature, `phenotype` must be
+  exactly `<treatment> vs <control>`: the two `group_label` values joined by
+  `vs` with single spaces, treatment first. Positive scores mean higher in the
+  treatment, so every feature with a positive score must carry the treatment
+  label and every feature with a negative score the control label. For a
+  continuous trait the high end plays the treatment (`Older vs Younger`), and
+  where neither group is a control the group with the positive scores goes
+  first. A bi-directional signature therefore needs exactly two `group_label`
+  values; features with an `NA` or zero score are ignored, and without numeric
+  scores either order of the two labels is accepted. `uni-directional` and
+  `categorical` signatures are exempt. Uploads with free text (`Aging`),
+  another separator (`vs.`, `versus`, `_vs_`) or the two labels in the wrong
+  order now stop with an error that shows the phenotype to use. Signatures
+  already stored are not changed. The bundled examples follow the rule:
+  `omic_signature_1` to `omic_signature_4` and `Myc_reduce_mice_liver_24m` use
+  `MYC Reduce vs WT`, and `LLFS_Aging_Gene_2023` uses `Older vs Younger`; the
+  group labels of the last two were renamed from `Group1` and `Group2` to
+  match. See the Phenotype rule section of `?addSignature`.
 
 
 # SigRepo 1.1.0
