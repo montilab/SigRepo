@@ -2,7 +2,7 @@
 % Please edit documentation in R/mergeDifexp.R
 \name{mergeDifexp}
 \alias{mergeDifexp}
-\title{Merge the difexp tables of several signatures into one matrix}
+\title{Merge the difexp tables of several signatures into matrices}
 \usage{
 mergeDifexp(
   conn_handler = NULL,
@@ -27,8 +27,11 @@ Required whenever signatures are requested by id or name.}
 \item{omic_signatures}{An OmicSignature object, a list of OmicSignature
 objects, or an OmicSignatureCollection to include directly.}
 
-\item{value_col}{The difexp column whose values fill the matrix. Defaults
-to \code{"score"}; \code{"logfc"} is the other common choice.}
+\item{value_col}{The difexp columns to make matrices of, one matrix each,
+in this order. Defaults to \code{"score"}; for example
+\code{c("score", "p_value")} gives a score matrix and a p-value matrix
+over the same features and signatures. The first column also decides
+which row is kept for a duplicated feature (see \code{collapse}).}
 
 \item{feature_col}{The difexp column holding feature identifiers, used as
 row names.}
@@ -38,12 +41,14 @@ any table, with \code{NA} where a table lacks it; \code{"intersect"} keeps
 only features present in every table.}
 
 \item{collapse}{How to reduce several rows of the same feature within one
-table to a single value: \code{"max_abs"} (the default) keeps the value
-with the largest absolute size, \code{"min"} keeps the smallest value,
-\code{"mean"} averages them, and \code{"first"} keeps the first row as
-stored. Use \code{"min"} with a p-value column such as \code{"p_value"}
-or \code{"adj_p"}, where the smallest value is the most significant;
-\code{"max_abs"} would keep the least significant probe there.}
+table to one: \code{"max_abs"} (the default) keeps the row whose first
+\code{value_col} value has the largest absolute size, \code{"min"} the
+row with the smallest value, and \code{"first"} the first row as stored;
+every matrix then takes its value from that row. \code{"mean"} instead
+averages each column over the feature's rows. Use \code{"min"} when the
+first column is a p-value such as \code{"p_value"} or \code{"adj_p"},
+where the smallest value is the most significant; \code{"max_abs"} would
+keep the least significant probe there.}
 
 \item{verbose}{Logical; whether to print diagnostic messages while
 resolving and fetching signatures. Defaults to \code{FALSE}.}
@@ -51,35 +56,43 @@ resolving and fetching signatures. Defaults to \code{FALSE}.}
 \value{
 A list with two elements:
   \describe{
-    \item{\code{matrix}}{A numeric matrix with features as row names and
-      signatures as column names, in the order the signatures were
-      assembled.}
-    \item{\code{metadata}}{A data frame with one row per column of
-      \code{matrix}, in the same order, whose row names are the column
-      names of \code{matrix}. It starts with \code{signature_name} and
-      \code{signature_id} (the database id, \code{NA} for objects supplied
-      directly), followed by one column for every scalar field found in
-      any signature's metadata (\code{organism}, \code{phenotype},
-      \code{platform}, \code{PMID}, cutoffs, ...), \code{NA} where a
-      signature lacks the field. Metadata fields holding several values,
-      such as \code{keywords}, are collapsed into one string separated by
-      \code{"; "}; nested list fields such as \code{others} are left out.
-      The last column, \code{n_features}, counts the non-\code{NA} cells
-      of that signature's column.}
+    \item{\code{matrices}}{A named list with one numeric matrix per
+      \code{value_col}, named by it (\code{res$matrices$score}). Each has
+      features as row names and signatures as column names, in the order
+      the signatures were assembled, and all have the same rows and
+      columns. The list has this shape for a single \code{value_col} too.}
+    \item{\code{metadata}}{A data frame with one row per signature, in
+      column order, whose row names are the matrices' column names. It
+      starts with \code{signature_name} and \code{signature_id} (the
+      database id, \code{NA} for objects supplied directly), followed by
+      one column for every scalar field found in any signature's metadata
+      (\code{organism}, \code{phenotype}, \code{platform}, \code{PMID},
+      cutoffs, ...), \code{NA} where a signature lacks the field. Metadata
+      fields holding several values, such as \code{keywords}, are
+      collapsed into one string separated by \code{"; "}; nested list
+      fields such as \code{others} are left out. It ends with one count per
+      matrix, \code{n_<value_col>} (\code{n_score}, \code{n_p_value}), the
+      number of non-\code{NA} cells in that signature's column of that
+      matrix; 0 shows a column the signature's difexp table does not
+      have.}
   }
 }
 \description{
 Fetches signatures from the SigRepo database and/or takes OmicSignature
-objects supplied directly, and lines their difexp tables up into a single
-numeric matrix with one row per feature and one column per signature. The
-value in each cell is that signature's \code{value_col} for that feature,
-and \code{NA} where the signature's difexp table has no such feature.
+objects supplied directly, and lines their difexp tables up into numeric
+matrices with one row per feature and one column per signature: one matrix
+for each column named in \code{value_col}, for example the score and the
+p-value. The value in each cell is that signature's value in that column
+for that feature, and \code{NA} where the signature's difexp table has no
+such feature. Every matrix has the same rows and columns, in the same
+order.
 
-The matrix comes with a metadata table describing its columns: one row per
-signature, in column order, built from each signature's metadata. The pair
-plays the role of the assay and \code{colData} of a SummarizedExperiment,
-but both are plain base R objects (a matrix and a data frame) so they can
-be written out and used outside R without any Bioconductor dependency.
+The matrices come with one metadata table describing their columns: one
+row per signature, in column order, built from each signature's metadata.
+Together they play the role of the assays and \code{colData} of a
+SummarizedExperiment, but they are plain base R objects (matrices and a
+data frame), so they can be written out and used outside R without any
+Bioconductor dependency.
 
 This is the "signature compendium" shape that signature-by-signature
 correlation, clustering, PCA and reference databases for tools such as
@@ -95,21 +108,31 @@ named by the list names of supplied objects (their metadata
 \code{signature_name} of fetched ones.
 
 A difexp table often lists one feature several times, once per probe.
-Such rows are collapsed to one value per feature before merging, chosen by
-\code{collapse}. Signatures without a difexp table, or whose difexp table
-has no \code{value_col} or \code{feature_col} column, are dropped with a
-warning naming them; it is an error when that leaves nothing to merge.
+Such rows are reduced to one per feature before merging, as \code{collapse}
+says. The row is chosen once per feature, by the first column of
+\code{value_col} the table has, and every matrix takes its value from that
+same row, so a feature's score and p-value always belong to the same
+probe.
+
+A signature whose difexp table lacks some of the \code{value_col} columns
+stays in the result: its column is all \code{NA} in each matrix it cannot
+fill, and a warning names the signature and the column. Signatures without
+a difexp table, or whose difexp table has no \code{feature_col} column or
+none of the \code{value_col} columns, are left out with a warning naming
+them; it is an error when that leaves nothing to merge.
 }
 \examples{
 # The bundled example signatures need no database
 utils::data("omic_signature_1", "omic_signature_2", "omic_signature_3", package = "SigRepo")
 
 merged <- SigRepo::mergeDifexp(
-  omic_signatures = list(v1 = omic_signature_1, v2 = omic_signature_2, v3 = omic_signature_3)
+  omic_signatures = list(v1 = omic_signature_1, v2 = omic_signature_2, v3 = omic_signature_3),
+  value_col = c("score", "p_value")
 )
-dim(merged$matrix)
-merged$metadata[, c("signature_name", "organism", "phenotype", "n_features")]
-stats::cor(merged$matrix, use = "pairwise.complete.obs")
+names(merged$matrices)
+dim(merged$matrices$score)
+merged$metadata[, c("signature_name", "organism", "phenotype", "n_score", "n_p_value")]
+stats::cor(merged$matrices$score, use = "pairwise.complete.obs")
 
 \dontrun{
 conn_handler <- SigRepo::newConnHandler(
@@ -121,18 +144,19 @@ merged <- SigRepo::mergeDifexp(
   conn_handler = conn_handler,
   signature_ids = c(12, 34),
   signature_names = "my_signature",
-  value_col = "logfc",
+  value_col = c("logfc", "adj_p"),
   features = "intersect"
 )
 merged$metadata$signature_id
 
-# Adjusted p-values: keep the most significant probe of a duplicated feature
+# Rank probes by adjusted p-value: keep each feature's most significant
+# probe, and take its logFC from the same row
 p <- SigRepo::mergeDifexp(
   conn_handler = conn_handler,
   signature_ids = c(12, 34),
-  value_col = "adj_p",
+  value_col = c("adj_p", "logfc"),
   collapse = "min"
-)$matrix
+)
 }
 
 }
