@@ -43,14 +43,28 @@ getSignature <- function(
   # Get user_name ####
   user_name <- conn_info$user[1]
   
-  # Look up signatures
-  signature_tbl <- SigRepo::lookup_table_sql(
-    conn = conn, 
-    db_table_name = "signatures", 
-    return_var = "*", 
-    check_db_table = TRUE
-  ) 
-  
+  # Look up signatures. Requested ids are filtered in SQL so only those rows
+  # travel; names are still matched in R below, exactly as before (#261).
+  requested_ids <- base::unique(signature_id)
+  requested_ids <- requested_ids[!requested_ids %in% c(NA, "")]
+  if(base::length(requested_ids) > 0){
+    signature_tbl <- SigRepo::lookup_table_sql(
+      conn = conn,
+      db_table_name = "signatures",
+      return_var = "*",
+      filter_coln_var = "signature_id",
+      filter_coln_val = base::list("signature_id" = requested_ids),
+      check_db_table = TRUE
+    )
+  }else{
+    signature_tbl <- SigRepo::lookup_table_sql(
+      conn = conn,
+      db_table_name = "signatures",
+      return_var = "*",
+      check_db_table = TRUE
+    )
+  }
+
   # Get a list of filtered variables
   filter_var_list <- base::list(
     "signature_id" = base::unique(signature_id),
@@ -71,23 +85,24 @@ getSignature <- function(
   # If user_role is not admin, check if user has the permission to access the signature ####
   if(user_role != "admin"){
     # Get a list of signature with visibility = FALSE
-    signature_visibility <- signature_tbl |> dplyr::filter(.data$visibility == FALSE) |> dplyr::distinct(.data$signature_id, .data$visibility) 
-    # Check if user has the permission to view the signatures ####
-    for(w in base::seq_len(base::nrow(signature_visibility))){
-      #w=1;
+    signature_visibility <- signature_tbl |> dplyr::filter(.data$visibility == FALSE) |> dplyr::distinct(.data$signature_id, .data$visibility)
+    # Check if user has the permission to view the signatures, all private
+    # signatures in one query ####
+    if(base::nrow(signature_visibility) > 0){
       signature_access_tbl <- SigRepo::lookup_table_sql(
         conn = conn,
-        db_table_name = "signature_access", 
-        return_var = "*", 
+        db_table_name = "signature_access",
+        return_var = "*",
         filter_coln_var = c("signature_id", "user_name", "access_type"),
-        filter_coln_val = list("signature_id" = signature_visibility$signature_id[w], "user_name" = user_name, "access_type" = c("owner", "editor", "viewer")),
+        filter_coln_val = list("signature_id" = signature_visibility$signature_id, "user_name" = user_name, "access_type" = c("owner", "editor", "viewer")),
         filter_var_by = c("AND", "AND"),
-        check_db_table = TRUE
-      ) 
+        check_db_table = FALSE
+      )
       # If user does not have owner or editor permission, remove from the returned list
-      if(base::nrow(signature_access_tbl) == 0){
-        signature_tbl <- signature_tbl |> dplyr::filter(!.data$signature_id %in% signature_visibility$signature_id[w])
-      }
+      no_access <- signature_visibility$signature_id[
+        !base::as.character(signature_visibility$signature_id) %in% base::as.character(signature_access_tbl$signature_id)
+      ]
+      signature_tbl <- signature_tbl |> dplyr::filter(!.data$signature_id %in% no_access)
     }
   }
   
@@ -114,7 +129,7 @@ getSignature <- function(
       return_var = c("organism_id", "organism"), 
       filter_coln_var = "organism_id", 
       filter_coln_val = list("organism_id" = lookup_organism_id),
-      check_db_table = TRUE
+      check_db_table = FALSE
     ) 
     
     # Look up phenotype id ####
@@ -126,7 +141,7 @@ getSignature <- function(
       return_var = c("phenotype_id", "phenotype"), 
       filter_coln_var = "phenotype_id", 
       filter_coln_val = list("phenotype_id" = lookup_phenotype_id),
-      check_db_table = TRUE
+      check_db_table = FALSE
     ) 
     
     # Look up sample_type_id ####
@@ -138,7 +153,7 @@ getSignature <- function(
       return_var = c("sample_type_id", "sample_type"), 
       filter_coln_var = "sample_type_id", 
       filter_coln_val = list("sample_type_id" = lookup_sample_type_id),
-      check_db_table = TRUE
+      check_db_table = FALSE
     ) 
     
     # Look up platform_id ####
@@ -150,7 +165,7 @@ getSignature <- function(
       return_var = c("platform_id", "platform"),
       filter_coln_var = "platform_id", 
       filter_coln_val = base::list("platform_id" = lookup_platform_id),
-      check_db_table = TRUE
+      check_db_table = FALSE
     ) 
     
     # Add variables to table
@@ -167,18 +182,73 @@ getSignature <- function(
     # Extract the table with appropriate column names ####
     signature_tbl <- signature_tbl |> dplyr::select(dplyr::all_of(coln_names))
     
+    # Building a full OmicSignature needs an editor (#260). Check it once here
+    # rather than once per signature inside createOmicSignature() (#261).
+    editor_info <- SigRepo::checkPermissions(
+      conn = conn,
+      action_type = "INSERT",
+      required_role = "editor"
+    )
+
+    # Feature rows of every requested signature in one query, and each
+    # reference table's feature names in one query, instead of two queries
+    # per signature (#261). Metabolomics resolves its names in
+    # createOmicSignature(), as before.
+    feature_rows <- SigRepo::lookup_table_sql(
+      conn = conn,
+      db_table_name = "signature_feature_set",
+      return_var = "*",
+      filter_coln_var = "signature_id",
+      filter_coln_val = base::list("signature_id" = base::unique(signature_tbl$signature_id)),
+      check_db_table = FALSE
+    )
+    feature_rows_signature_id <- base::as.character(feature_rows$signature_id)
+
+    reference_tables <- c(
+      "transcriptomics" = "transcriptomics_features",
+      "proteomics" = "proteomics_features",
+      "genetic_variants" = "genetic_variants_features"
+    )
+    feature_names <- base::list()
+    for(assay in base::intersect(base::names(reference_tables), base::unique(signature_tbl$assay_type))){
+      assay_signature_ids <- base::as.character(signature_tbl$signature_id[signature_tbl$assay_type %in% assay])
+      assay_feature_ids <- feature_rows$feature_id[feature_rows_signature_id %in% assay_signature_ids]
+      assay_feature_ids <- base::unique(assay_feature_ids[!base::is.na(assay_feature_ids)])
+      feature_names[[assay]] <- if(base::length(assay_feature_ids) == 0){
+        NULL
+      }else{
+        SigRepo::lookup_table_sql(
+          conn = conn,
+          db_table_name = reference_tables[[assay]],
+          return_var = c("feature_id", "feature_name"),
+          filter_coln_var = "feature_id",
+          filter_coln_val = base::list("feature_id" = assay_feature_ids),
+          check_db_table = FALSE
+        )
+      }
+    }
+
     # Create a place holder to store signatures
     omic_signature_list <- base::list()
-    
+
     # Create an omic signature object for each signature id ####
     for(r in 1:base::nrow(signature_tbl)){
       #r=1;
-      db_signature_tbl <- signature_tbl |> dplyr::slice(r) 
-      
-      # Create an OmicSignature object
+      db_signature_tbl <- signature_tbl |> dplyr::slice(r)
+      this_assay <- db_signature_tbl$assay_type[1]
+      this_feature_rows <- feature_rows[
+        feature_rows_signature_id %in% base::as.character(db_signature_tbl$signature_id[1]), , drop = FALSE
+      ]
+      base::rownames(this_feature_rows) <- NULL
+
+      # Create an OmicSignature object over the one connection
       omic_signature <- createOmicSignature(
         conn_handler = conn_handler,
-        db_signature_tbl = db_signature_tbl
+        db_signature_tbl = db_signature_tbl,
+        conn = conn,
+        conn_info = editor_info,
+        signature_feature_set = this_feature_rows,
+        feature_id_tbl = if(this_assay %in% base::names(feature_names)) feature_names[[this_assay]] else NULL
       )
       
       # Append OmicSignature object to overall list

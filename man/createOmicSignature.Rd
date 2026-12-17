@@ -8,7 +8,11 @@ createOmicSignature(
   conn_handler = NULL,
   db_signature_tbl,
   difexp = NULL,
-  fetch_difexp = TRUE
+  fetch_difexp = TRUE,
+  conn = NULL,
+  conn_info = NULL,
+  signature_feature_set = NULL,
+  feature_id_tbl = NULL
 )
 }
 \arguments{
@@ -28,6 +32,24 @@ endpoint. Set \code{FALSE} to skip that HTTP round-trip and use the
 \code{difexp} argument as-is -- required when calling this from inside the
 API process itself, where an HTTP call back to the same single-process
 server would deadlock.}
+
+\item{conn}{Optional open database connection to use instead of opening one
+from \code{conn_handler}. A connection passed in is left open; the caller
+owns it. Lets \code{getSignature()} build many signatures over one
+connection (#261).}
+
+\item{conn_info}{Optional result of \code{checkPermissions(conn, "INSERT",
+"editor")} for \code{conn}, so the check is not repeated per signature.
+Only used with \code{conn}; without it the check runs here as before.}
+
+\item{signature_feature_set}{Optional rows of \code{signature_feature_set}
+for this signature, already fetched by the caller (possibly in one query
+for many signatures). When \code{NULL} they are looked up here.}
+
+\item{feature_id_tbl}{Optional \code{feature_id}/\code{feature_name} table
+from the signature's reference feature table, covering at least this
+signature's features. Ignored for metabolomics, whose names are resolved
+here. When \code{NULL} it is looked up here.}
 }
 \description{
 Get the signature set uploaded by a specific user in the database.

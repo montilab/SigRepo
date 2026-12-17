@@ -168,6 +168,23 @@ alignSignatureFeatureNames <- function(signature, difexp){
   signature
 }
 
+# Decode a /get_difexp response body. The client asks for format=columns, which
+# a current server answers with the table once, as column-oriented JSON. A
+# server from before montilab/SigRepo_Server#174 ignores the parameter and
+# sends the original response: row JSON wrapped as a JSON string literal,
+# which decodes to a single string and needs a second decode. Both end as the
+# same data frame, so the client works whichever is deployed first (#261).
+parseDifexpResponse <- function(body){
+  parsed <- jsonlite::fromJSON(body)
+  if(base::is.character(parsed) && base::length(parsed) == 1){
+    parsed <- jsonlite::fromJSON(parsed)
+  }
+  if(base::is.list(parsed) && !base::is.data.frame(parsed)){
+    parsed <- base::as.data.frame(parsed, stringsAsFactors = FALSE, optional = TRUE)
+  }
+  parsed
+}
+
 #' @title createOmicSignature
 #' @description Get the signature set uploaded by a specific user in the database.
 #' @param conn_handler An R object obtained from SigRepo::newConnhandler() (required)
@@ -183,6 +200,20 @@ alignSignatureFeatureNames <- function(signature, difexp){
 #'   \code{difexp} argument as-is -- required when calling this from inside the
 #'   API process itself, where an HTTP call back to the same single-process
 #'   server would deadlock.
+#' @param conn Optional open database connection to use instead of opening one
+#'   from \code{conn_handler}. A connection passed in is left open; the caller
+#'   owns it. Lets \code{getSignature()} build many signatures over one
+#'   connection (#261).
+#' @param conn_info Optional result of \code{checkPermissions(conn, "INSERT",
+#'   "editor")} for \code{conn}, so the check is not repeated per signature.
+#'   Only used with \code{conn}; without it the check runs here as before.
+#' @param signature_feature_set Optional rows of \code{signature_feature_set}
+#'   for this signature, already fetched by the caller (possibly in one query
+#'   for many signatures). When \code{NULL} they are looked up here.
+#' @param feature_id_tbl Optional \code{feature_id}/\code{feature_name} table
+#'   from the signature's reference feature table, covering at least this
+#'   signature's features. Ignored for metabolomics, whose names are resolved
+#'   here. When \code{NULL} it is looked up here.
 #'
 #' @import OmicSignature
 #'
@@ -192,24 +223,41 @@ createOmicSignature <- function(
     conn_handler = NULL,
     db_signature_tbl,
     difexp = NULL,
-    fetch_difexp = TRUE
+    fetch_difexp = TRUE,
+    conn = NULL,
+    conn_info = NULL,
+    signature_feature_set = NULL,
+    feature_id_tbl = NULL
 ){
-  
-  # Establish user connection ###
-  conn <- SigRepo::conn_init(conn_handler)
-  on.exit(conn_close(conn), add = TRUE)
-  
+
+  # Establish user connection, unless the caller lends one ###
+  owns_conn <- base::is.null(conn)
+  if(owns_conn){
+    conn <- SigRepo::conn_init(conn_handler)
+    on.exit(conn_close(conn), add = TRUE)
+  }
+  # Close the connection on the way out only if it is ours
+  release_conn <- function(){
+    if(owns_conn) base::suppressWarnings(DBI::dbDisconnect(conn))
+  }
+  # Tables were checked by the caller that lent the connection
+  check_tables <- owns_conn
+
   # Check user connection and permission ####
-  conn_info <- SigRepo::checkPermissions(
-    conn = conn, 
-    action_type = "INSERT",
-    required_role = "editor"
-  )
-  
+  if(!owns_conn && !base::is.null(conn_info)){
+    # Checked once by the caller for all its signatures
+  }else{
+    conn_info <- SigRepo::checkPermissions(
+      conn = conn,
+      action_type = "INSERT",
+      required_role = "editor"
+    )
+  }
+
   # Check if table is a data frame object and not empty
   if(!methods::is(db_signature_tbl, "data.frame") || base::nrow(db_signature_tbl) != 1){
     # Disconnect from database ####
-    DBI::dbDisconnect(conn)    
+    release_conn()
     # Show message
     base::stop("\n'db_signature_tbl' must be a data frame and cannot be empty.\n")
   }
@@ -249,7 +297,8 @@ createOmicSignature <- function(
       endpoint = "get_difexp",
       query = base::list(
         api_key = conn_info$api_key[1],
-        signature_hashkey = db_signature_tbl$signature_hashkey[1]
+        signature_hashkey = db_signature_tbl$signature_hashkey[1],
+        format = "columns"
       )
     )
     # Get difexp in database
@@ -257,7 +306,7 @@ createOmicSignature <- function(
     # Check status code
     if(res$status_code != 200){
       # Disconnect from database ####
-      base::suppressWarnings(DBI::dbDisconnect(conn))
+      release_conn()
       # Show message
       SigRepo::stop_for_api_error(
         res = res,
@@ -265,21 +314,25 @@ createOmicSignature <- function(
         action = "retrieve the difexp table from the SigRepo API"
       )
     }else{
-      difexp <- jsonlite::fromJSON(jsonlite::fromJSON(base::rawToChar(res$content)))
+      difexp <- parseDifexpResponse(base::rawToChar(res$content))
     }
   }else{
     difexp <- NULL
   }
   
   # Create signature set
-  signature <- SigRepo::lookup_table_sql(
-    conn = conn, 
-    db_table_name = "signature_feature_set", 
-    return_var = "*", 
-    filter_coln_var = "signature_id", 
-    filter_coln_val = base::list("signature_id" = db_signature_tbl$signature_id[1]),
-    check_db_table = TRUE
-  )
+  if(!base::is.null(signature_feature_set)){
+    signature <- signature_feature_set
+  }else{
+    signature <- SigRepo::lookup_table_sql(
+      conn = conn,
+      db_table_name = "signature_feature_set",
+      return_var = "*",
+      filter_coln_var = "signature_id",
+      filter_coln_val = base::list("signature_id" = db_signature_tbl$signature_id[1]),
+      check_db_table = check_tables
+    )
+  }
   
   # Look up feature_id ####
   lookup_feature_id <- base::unique(signature$feature_id[!base::is.na(signature$feature_id)])
@@ -291,7 +344,7 @@ createOmicSignature <- function(
       return_var = c("metabolite_id", "refmet_id", "refmet_name", "hmdb_id", "smiles", "inchikey"),
       filter_coln_var = "metabolite_id",
       filter_coln_val = list("metabolite_id" = lookup_feature_id),
-      check_db_table = TRUE
+      check_db_table = check_tables
     ) |>
       dplyr::rename(feature_id = .data$metabolite_id)
 
@@ -309,7 +362,7 @@ createOmicSignature <- function(
         filter_coln_var = c("source_db", "metabolite_id"),
         filter_coln_val = list("source_db" = metabolomics_config$xref_source_db, "metabolite_id" = lookup_feature_id),
         filter_var_by = "AND",
-        check_db_table = TRUE
+        check_db_table = check_tables
       ) |>
         dplyr::arrange(dplyr::desc(.data$is_primary), .data$source_value) |>
         dplyr::group_by(.data$metabolite_id) |>
@@ -332,7 +385,7 @@ createOmicSignature <- function(
         filter_coln_var = c("source_db", "metabolite_id"),
         filter_coln_val = list("source_db" = metabolomics_config$xref_source_db, "metabolite_id" = lookup_feature_id),
         filter_var_by = "AND",
-        check_db_table = TRUE
+        check_db_table = check_tables
       ) |>
         dplyr::arrange(dplyr::desc(.data$is_primary), .data$source_value) |>
         dplyr::group_by(.data$metabolite_id) |>
@@ -348,14 +401,18 @@ createOmicSignature <- function(
           by = "feature_id"
         )
     }
+  } else if (assay_type != "metabolomics" && !base::is.null(feature_id_tbl)) {
+    # Supplied by the caller, possibly covering several signatures; the
+    # left_join below picks out this signature's features.
+    feature_id_tbl <- feature_id_tbl[, c("feature_id", "feature_name"), drop = FALSE]
   } else if (assay_type != "metabolomics") {
     feature_id_tbl <- SigRepo::lookup_table_sql(
-      conn = conn, 
-      db_table_name = ref_table, 
-      return_var = c("feature_id", "feature_name"), 
-      filter_coln_var = "feature_id", 
+      conn = conn,
+      db_table_name = ref_table,
+      return_var = c("feature_id", "feature_name"),
+      filter_coln_var = "feature_id",
       filter_coln_val = list("feature_id" = lookup_feature_id),
-      check_db_table = TRUE
+      check_db_table = check_tables
     )
   } else {
     feature_id_tbl <- base::data.frame(
@@ -488,13 +545,13 @@ createOmicSignature <- function(
     )
   }, error = function(e){
     # Disconnect from database ####
-    base::suppressWarnings(DBI::dbDisconnect(conn))  
+    release_conn()
     # Return error message
     base::stop("OmicSignature Error: ", e, "\n")
   })
   
   # Disconnect from database ####
-  base::suppressWarnings(DBI::dbDisconnect(conn))
+  release_conn()
   
   # Return Signature
   return(OmS)
