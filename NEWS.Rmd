@@ -67,6 +67,17 @@ output: rmarkdown::github_document
   a `bi-directional` signature it warns when the new phenotype does not read
   `<A> vs <B>` for the two group labels.
 
+## Improvements
+
+- `getSignature()` is faster: about twice as fast for signatures with
+  difexp tables and three times for those without (#261). Requested ids are
+  filtered in the database, access checks and feature lookups run once per
+  call instead of once per signature, and difexp tables are fetched as
+  column JSON (`format = "columns"` on the `get_difexp` route), a third of
+  the old size. The full speedup needs a server with SigRepo_Server#175; an
+  older server ignores the format and the client reads its usual reply, so
+  the results are the same either way.
+
 ## Breaking changes
 
 - `mergeDifexp()` returns a list of `matrices` and `metadata` instead of a
