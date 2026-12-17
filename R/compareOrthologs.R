@@ -109,12 +109,14 @@ signatureOrganism <- function(sig) {
 #'   signature's organism.
 #' @param feature_col,score_col,p_value_col,group_col Column names, as in
 #'   `compareSignatures()`.
+#' @param ortholog_ambiguity `"best"`, `"unique"` or `"all"`, as in
+#'   `compareSignatures()`; see [selectOrthologTargets()].
 #' @param verbose Whether to report what was mapped.
 #' @return `sig_lists` with translated signatures in place of the originals.
 #' @keywords internal
 #' @noRd
 mapCompareSignatureOrganisms <- function(sig_lists, conn_handler, ortholog_target, feature_col, score_col,
-                                         p_value_col, group_col, verbose = FALSE) {
+                                         p_value_col, group_col, ortholog_ambiguity = "best", verbose = FALSE) {
   n_first <- base::length(sig_lists[[1]])
   all_sigs <- c(sig_lists[[1]], sig_lists[[2]])
   # unname: vapply over a named list names its result, and a named length-1
@@ -179,7 +181,7 @@ mapCompareSignatureOrganisms <- function(sig_lists, conn_handler, ortholog_targe
         base::data.frame(query = symbols$query, target = symbols$query_symbol, stringsAsFactors = FALSE)
       } else {
         found <- mapOrthologs(conn_handler, ids = feats, from = organisms[i], to = target, id_type = "auto", verbose = FALSE)
-        base::data.frame(query = found$query, target = found[[id_space]], stringsAsFactors = FALSE)
+        selectOrthologTargets(found, id_space, ortholog_ambiguity)
       }
     }, error = function(e) e)
     if (base::inherits(mapping, "error")) {
@@ -187,6 +189,12 @@ mapCompareSignatureOrganisms <- function(sig_lists, conn_handler, ortholog_targe
       dropped[i] <- TRUE
       next
     }
+    # Counted over the signature's own features, like the rest of the report.
+    ambiguous_queries <- base::attr(mapping, "ambiguous_queries")
+    n_ambiguous <- base::sum(
+      base::unique(base::tolower(base::trimws(base::as.character(sig$signature[[feature_col]])))) %in%
+        base::tolower(base::trimws(ambiguous_queries))
+    )
     mapping <- mapping[!base::is.na(mapping$target) & base::nzchar(mapping$target), , drop = FALSE]
 
     translated <- translateSignature(
@@ -199,8 +207,9 @@ mapCompareSignatureOrganisms <- function(sig_lists, conn_handler, ortholog_targe
       next
     }
     SigRepo::verbose(base::sprintf(
-      "%s: %d of %d signature features mapped to %s (%s); %d dropped.\n",
-      name, translated$n_output, translated$n_input, target, id_space, translated$n_unmapped
+      "%s: %d of %d signature features mapped to %s (%s); %d dropped.%s\n",
+      name, translated$n_output, translated$n_input, target, id_space, translated$n_unmapped,
+      orthologAmbiguityNote(n_ambiguous, ortholog_ambiguity)
     ))
     all_sigs[[i]] <- translated$signature
     base::names(all_sigs)[i] <- base::paste0(name, suffix)
@@ -238,6 +247,68 @@ mapCompareSignatureOrganisms <- function(sig_lists, conn_handler, ortholog_targe
   }
 
   base::list(keep1, keep2, names1 = names1, names2 = names2)
+}
+
+#' @title selectOrthologTargets
+#' @description Turn [mapOrthologs()] rows into the query to target mapping
+#' that [translateFeatureTable()] applies, deciding what happens to a gene
+#' with several orthologs. Only rows with a target in `id_space` count, so
+#' "best" picks the best supported ortholog that has an id in that space.
+#' \itemize{
+#'   \item `"best"`: one target per query, the first of its rows in
+#'     [mapOrthologs()]' order (highest `support_n`, then symbol, so ties go
+#'     to the alphabetically first symbol).
+#'   \item `"unique"`: only queries with exactly one ortholog
+#'     (`ambiguous == FALSE`); the others are left unmapped.
+#'   \item `"all"`: every ortholog, so a query can map to several targets.
+#' }
+#' A table without `support_n` is taken in the order given; one without
+#' `ambiguous` counts a query as ambiguous when it has several targets.
+#' @param found Data frame from [mapOrthologs()].
+#' @param id_space `"ensembl"` or `"symbol"`: the column holding the target.
+#' @param mode `"best"`, `"unique"` or `"all"`.
+#' @return Data frame with `query` and `target`, and attribute
+#'   `ambiguous_queries`: the queries that had several orthologs.
+#' @keywords internal
+#' @noRd
+selectOrthologTargets <- function(found, id_space, mode = c("best", "unique", "all")) {
+  mode <- base::match.arg(mode)
+  target <- base::as.character(found[[id_space]])
+  query <- base::as.character(found$query)
+  ambiguous <- if ("ambiguous" %in% base::colnames(found)) {
+    base::as.logical(found$ambiguous)
+  } else {
+    query %in% query[base::duplicated(query)]
+  }
+  ambiguous[base::is.na(ambiguous)] <- FALSE
+  has_target <- !base::is.na(target) & base::nzchar(target)
+
+  keep <- has_target
+  if (mode == "unique") {
+    keep <- keep & !ambiguous
+  }
+  out <- base::data.frame(query = query[keep], target = target[keep], stringsAsFactors = FALSE)
+  if (mode == "best") {
+    # mapOrthologs() returns each query's rows best supported first.
+    out <- out[!base::duplicated(base::tolower(base::trimws(out$query))), , drop = FALSE]
+  }
+  base::rownames(out) <- NULL
+  base::attr(out, "ambiguous_queries") <- base::unique(query[ambiguous])
+  out
+}
+
+#' @title orthologAmbiguityNote
+#' @description The clause the verbose mapping report adds about features
+#' with several orthologs, or "" when there were none.
+#' @keywords internal
+#' @noRd
+orthologAmbiguityNote <- function(n_ambiguous, mode) {
+  if (base::is.null(n_ambiguous) || base::is.na(n_ambiguous) || n_ambiguous == 0) return("")
+  base::sprintf(" %d feature(s) had several orthologs: %s.", n_ambiguous, switch(mode,
+    best = "kept the best supported one",
+    unique = "left out",
+    all = "kept all of them"
+  ))
 }
 
 #' @title remapLabelPairing

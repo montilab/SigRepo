@@ -22,6 +22,7 @@ compareSignatures(
   label_pairing2 = NULL,
   map_orthologs = FALSE,
   ortholog_target = NULL,
+  ortholog_ambiguity = c("best", "unique", "all"),
   feature_col = "feature_name",
   score_col = "score",
   adj_p_col = "adj_p",
@@ -85,8 +86,9 @@ form given to fetched signatures that share a name.}
 differs from the target organism are translated onto the target's
 identifier space before the comparison, through \code{\link{mapOrthologs}}
 and the \code{gene_orthologs} reference table (mouse and human in this
-release). A feature with several orthologs expands to all of them,
-duplicates within a signature collapse to the strongest score (the
+release). A feature with several orthologs is handled as
+\code{ortholog_ambiguity} says (by default it keeps the best supported
+one), duplicates within a signature collapse to the strongest score (the
 smallest p-value in a difexp), unmapped features are dropped and counted
 in the verbose output, and the translated copies are renamed with a
 \code{_to_<organism>} suffix. A signature that cannot be translated
@@ -103,6 +105,16 @@ when they differ.}
 \item{ortholog_target}{Organism to map onto when \code{map_orthologs} is
 \code{TRUE}. Defaults to the organism of the first signature in the
 first list.}
+
+\item{ortholog_ambiguity}{What \code{map_orthologs} does with a feature
+that has several orthologs. \code{"best"} (the default) keeps only the
+best supported one: the highest \code{support_n} from
+\code{\link{mapOrthologs}} among those with an id in the target id space,
+ties going to the alphabetically first symbol. \code{"unique"} keeps only
+features with exactly one ortholog and drops the rest as unmapped.
+\code{"all"} maps the feature onto every ortholog with its score copied,
+so a gene family with many paralogs counts several times in an overlap.
+The verbose report says how many features had several orthologs.}
 
 \item{feature_col}{Column containing feature identifiers.}
 

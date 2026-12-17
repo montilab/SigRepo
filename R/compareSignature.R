@@ -123,8 +123,9 @@
 #'   differs from the target organism are translated onto the target's
 #'   identifier space before the comparison, through \code{\link{mapOrthologs}}
 #'   and the \code{gene_orthologs} reference table (mouse and human in this
-#'   release). A feature with several orthologs expands to all of them,
-#'   duplicates within a signature collapse to the strongest score (the
+#'   release). A feature with several orthologs is handled as
+#'   \code{ortholog_ambiguity} says (by default it keeps the best supported
+#'   one), duplicates within a signature collapse to the strongest score (the
 #'   smallest p-value in a difexp), unmapped features are dropped and counted
 #'   in the verbose output, and the translated copies are renamed with a
 #'   \code{_to_<organism>} suffix. A signature that cannot be translated
@@ -140,6 +141,15 @@
 #' @param ortholog_target Organism to map onto when \code{map_orthologs} is
 #'   \code{TRUE}. Defaults to the organism of the first signature in the
 #'   first list.
+#' @param ortholog_ambiguity What \code{map_orthologs} does with a feature
+#'   that has several orthologs. \code{"best"} (the default) keeps only the
+#'   best supported one: the highest \code{support_n} from
+#'   \code{\link{mapOrthologs}} among those with an id in the target id space,
+#'   ties going to the alphabetically first symbol. \code{"unique"} keeps only
+#'   features with exactly one ortholog and drops the rest as unmapped.
+#'   \code{"all"} maps the feature onto every ortholog with its score copied,
+#'   so a gene family with many paralogs counts several times in an overlap.
+#'   The verbose report says how many features had several orthologs.
 #' @param feature_col Column containing feature identifiers.
 #' @param score_col Column containing scores in signature and difexp tables.
 #' @param adj_p_col Column containing adjusted p-values in difexp tables.
@@ -238,6 +248,7 @@ compareSignatures <- function(
     label_pairing2 = NULL,
     map_orthologs = FALSE,
     ortholog_target = NULL,
+    ortholog_ambiguity = c("best", "unique", "all"),
     feature_col = "feature_name",
     score_col = "score",
     adj_p_col = "adj_p",
@@ -254,6 +265,7 @@ compareSignatures <- function(
     ...) {
 
   method <- base::match.arg(method)
+  ortholog_ambiguity <- base::match.arg(ortholog_ambiguity)
 
   # Whether to print the diagnostic messages
   SigRepo::print_messages(verbose = verbose)
@@ -328,6 +340,7 @@ compareSignatures <- function(
       score_col = score_col,
       p_value_col = p_value_col,
       group_col = group_col,
+      ortholog_ambiguity = ortholog_ambiguity,
       verbose = verbose
     )
     sig_list1 <- mapped[[1]]

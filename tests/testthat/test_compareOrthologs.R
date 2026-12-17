@@ -58,3 +58,65 @@ test_that("translateFeatureTable returns an empty table when nothing maps", {
   expect_equal(colnames(out$table), colnames(tbl))
   expect_equal(out$n_unmapped, 4)
 })
+
+## selectOrthologTargets (#305) ####
+
+# mapOrthologs() order: per query, best supported first, then by symbol.
+# g1 has three orthologs (support 12, 5, 5), g2 one, g3 none, g4 two that tie
+# on support, g5's best ortholog has no Ensembl id.
+ortholog_rows <- function() {
+  data.frame(
+    query = c("g1", "g1", "g1", "g2", "g3", "g4", "g4", "g5", "g5"),
+    symbol = c("A1", "A2", "A3", "B", NA, "C1", "C2", "D1", "D2"),
+    ensembl = c("E_A1", "E_A2", "E_A3", "E_B", NA, "E_C1", "E_C2", NA, "E_D2"),
+    support_n = c(12, 5, 5, 9, NA, 4, 4, 10, 2),
+    ambiguous = c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE),
+    stringsAsFactors = FALSE
+  )
+}
+
+test_that("'best' keeps one target per query, the best supported", {
+  out <- SigRepo:::selectOrthologTargets(ortholog_rows(), "symbol", "best")
+  expect_identical(out$query, c("g1", "g2", "g4", "g5"))
+  expect_identical(out$target, c("A1", "B", "C1", "D1"))
+  expect_setequal(attr(out, "ambiguous_queries"), c("g1", "g4", "g5"))
+})
+
+test_that("'best' ties on support go to the first symbol in mapOrthologs order", {
+  out <- SigRepo:::selectOrthologTargets(ortholog_rows(), "symbol", "best")
+  expect_identical(out$target[out$query == "g4"], "C1")
+})
+
+test_that("'best' picks the best supported ortholog that has an id in the target space", {
+  out <- SigRepo:::selectOrthologTargets(ortholog_rows(), "ensembl", "best")
+  expect_identical(out$target[out$query == "g5"], "E_D2")
+  expect_identical(out$target[out$query == "g1"], "E_A1")
+})
+
+test_that("'unique' keeps only queries with exactly one ortholog", {
+  out <- SigRepo:::selectOrthologTargets(ortholog_rows(), "symbol", "unique")
+  expect_identical(out$query, "g2")
+  expect_identical(out$target, "B")
+})
+
+test_that("'all' keeps every ortholog with a target", {
+  out <- SigRepo:::selectOrthologTargets(ortholog_rows(), "symbol", "all")
+  expect_identical(nrow(out), 8L)
+  expect_identical(out$target[out$query == "g1"], c("A1", "A2", "A3"))
+})
+
+test_that("without an ambiguous column, a query with several rows counts as ambiguous", {
+  rows <- ortholog_rows()
+  rows$ambiguous <- NULL
+  out <- SigRepo:::selectOrthologTargets(rows, "symbol", "unique")
+  expect_identical(out$query, "g2")
+  expect_setequal(attr(out, "ambiguous_queries"), c("g1", "g4", "g5"))
+})
+
+test_that("the verbose note describes what happened to ambiguous features", {
+  expect_identical(SigRepo:::orthologAmbiguityNote(0L, "best"), "")
+  expect_identical(SigRepo:::orthologAmbiguityNote(NULL, "best"), "")
+  expect_match(SigRepo:::orthologAmbiguityNote(3L, "best"), "3 feature\\(s\\) had several orthologs: kept the best supported one")
+  expect_match(SigRepo:::orthologAmbiguityNote(3L, "unique"), "left out")
+  expect_match(SigRepo:::orthologAmbiguityNote(3L, "all"), "kept all of them")
+})
