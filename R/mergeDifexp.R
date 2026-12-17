@@ -1,17 +1,21 @@
-#' Merge the difexp tables of several signatures into one matrix
+#' Merge the difexp tables of several signatures into matrices
 #'
 #' @description
 #' Fetches signatures from the SigRepo database and/or takes OmicSignature
-#' objects supplied directly, and lines their difexp tables up into a single
-#' numeric matrix with one row per feature and one column per signature. The
-#' value in each cell is that signature's \code{value_col} for that feature,
-#' and \code{NA} where the signature's difexp table has no such feature.
+#' objects supplied directly, and lines their difexp tables up into numeric
+#' matrices with one row per feature and one column per signature: one matrix
+#' for each column named in \code{value_col}, for example the score and the
+#' p-value. The value in each cell is that signature's value in that column
+#' for that feature, and \code{NA} where the signature's difexp table has no
+#' such feature. Every matrix has the same rows and columns, in the same
+#' order.
 #'
-#' The matrix comes with a metadata table describing its columns: one row per
-#' signature, in column order, built from each signature's metadata. The pair
-#' plays the role of the assay and \code{colData} of a SummarizedExperiment,
-#' but both are plain base R objects (a matrix and a data frame) so they can
-#' be written out and used outside R without any Bioconductor dependency.
+#' The matrices come with one metadata table describing their columns: one
+#' row per signature, in column order, built from each signature's metadata.
+#' Together they play the role of the assays and \code{colData} of a
+#' SummarizedExperiment, but they are plain base R objects (matrices and a
+#' data frame), so they can be written out and used outside R without any
+#' Bioconductor dependency.
 #'
 #' This is the "signature compendium" shape that signature-by-signature
 #' correlation, clustering, PCA and reference databases for tools such as
@@ -27,10 +31,18 @@
 #' \code{signature_name} of fetched ones.
 #'
 #' A difexp table often lists one feature several times, once per probe.
-#' Such rows are collapsed to one value per feature before merging, chosen by
-#' \code{collapse}. Signatures without a difexp table, or whose difexp table
-#' has no \code{value_col} or \code{feature_col} column, are dropped with a
-#' warning naming them; it is an error when that leaves nothing to merge.
+#' Such rows are reduced to one per feature before merging, as \code{collapse}
+#' says. The row is chosen once per feature, by the first column of
+#' \code{value_col} the table has, and every matrix takes its value from that
+#' same row, so a feature's score and p-value always belong to the same
+#' probe.
+#'
+#' A signature whose difexp table lacks some of the \code{value_col} columns
+#' stays in the result: its column is all \code{NA} in each matrix it cannot
+#' fill, and a warning names the signature and the column. Signatures without
+#' a difexp table, or whose difexp table has no \code{feature_col} column or
+#' none of the \code{value_col} columns, are left out with a warning naming
+#' them; it is an error when that leaves nothing to merge.
 #'
 #' @param conn_handler An R object obtained from \code{SigRepo::newConnHandler()}.
 #'   Required whenever signatures are requested by id or name.
@@ -38,40 +50,49 @@
 #' @param signature_names Database signature names to fetch.
 #' @param omic_signatures An OmicSignature object, a list of OmicSignature
 #'   objects, or an OmicSignatureCollection to include directly.
-#' @param value_col The difexp column whose values fill the matrix. Defaults
-#'   to \code{"score"}; \code{"logfc"} is the other common choice.
+#' @param value_col The difexp columns to make matrices of, one matrix each,
+#'   in this order. Defaults to \code{"score"}; for example
+#'   \code{c("score", "p_value")} gives a score matrix and a p-value matrix
+#'   over the same features and signatures. The first column also decides
+#'   which row is kept for a duplicated feature (see \code{collapse}).
 #' @param feature_col The difexp column holding feature identifiers, used as
 #'   row names.
 #' @param features \code{"union"} (the default) keeps every feature found in
 #'   any table, with \code{NA} where a table lacks it; \code{"intersect"} keeps
 #'   only features present in every table.
 #' @param collapse How to reduce several rows of the same feature within one
-#'   table to a single value: \code{"max_abs"} (the default) keeps the value
-#'   with the largest absolute size, \code{"min"} keeps the smallest value,
-#'   \code{"mean"} averages them, and \code{"first"} keeps the first row as
-#'   stored. Use \code{"min"} with a p-value column such as \code{"p_value"}
-#'   or \code{"adj_p"}, where the smallest value is the most significant;
-#'   \code{"max_abs"} would keep the least significant probe there.
+#'   table to one: \code{"max_abs"} (the default) keeps the row whose first
+#'   \code{value_col} value has the largest absolute size, \code{"min"} the
+#'   row with the smallest value, and \code{"first"} the first row as stored;
+#'   every matrix then takes its value from that row. \code{"mean"} instead
+#'   averages each column over the feature's rows. Use \code{"min"} when the
+#'   first column is a p-value such as \code{"p_value"} or \code{"adj_p"},
+#'   where the smallest value is the most significant; \code{"max_abs"} would
+#'   keep the least significant probe there.
 #' @param verbose Logical; whether to print diagnostic messages while
 #'   resolving and fetching signatures. Defaults to \code{FALSE}.
 #'
 #' @return A list with two elements:
 #'   \describe{
-#'     \item{\code{matrix}}{A numeric matrix with features as row names and
-#'       signatures as column names, in the order the signatures were
-#'       assembled.}
-#'     \item{\code{metadata}}{A data frame with one row per column of
-#'       \code{matrix}, in the same order, whose row names are the column
-#'       names of \code{matrix}. It starts with \code{signature_name} and
-#'       \code{signature_id} (the database id, \code{NA} for objects supplied
-#'       directly), followed by one column for every scalar field found in
-#'       any signature's metadata (\code{organism}, \code{phenotype},
-#'       \code{platform}, \code{PMID}, cutoffs, ...), \code{NA} where a
-#'       signature lacks the field. Metadata fields holding several values,
-#'       such as \code{keywords}, are collapsed into one string separated by
-#'       \code{"; "}; nested list fields such as \code{others} are left out.
-#'       The last column, \code{n_features}, counts the non-\code{NA} cells
-#'       of that signature's column.}
+#'     \item{\code{matrices}}{A named list with one numeric matrix per
+#'       \code{value_col}, named by it (\code{res$matrices$score}). Each has
+#'       features as row names and signatures as column names, in the order
+#'       the signatures were assembled, and all have the same rows and
+#'       columns. The list has this shape for a single \code{value_col} too.}
+#'     \item{\code{metadata}}{A data frame with one row per signature, in
+#'       column order, whose row names are the matrices' column names. It
+#'       starts with \code{signature_name} and \code{signature_id} (the
+#'       database id, \code{NA} for objects supplied directly), followed by
+#'       one column for every scalar field found in any signature's metadata
+#'       (\code{organism}, \code{phenotype}, \code{platform}, \code{PMID},
+#'       cutoffs, ...), \code{NA} where a signature lacks the field. Metadata
+#'       fields holding several values, such as \code{keywords}, are
+#'       collapsed into one string separated by \code{"; "}; nested list
+#'       fields such as \code{others} are left out. It ends with one count per
+#'       matrix, \code{n_<value_col>} (\code{n_score}, \code{n_p_value}), the
+#'       number of non-\code{NA} cells in that signature's column of that
+#'       matrix; 0 shows a column the signature's difexp table does not
+#'       have.}
 #'   }
 #'
 #' @seealso \code{compareSignatures()}, \code{getSignature()}.
@@ -81,11 +102,13 @@
 #' utils::data("omic_signature_1", "omic_signature_2", "omic_signature_3", package = "SigRepo")
 #'
 #' merged <- SigRepo::mergeDifexp(
-#'   omic_signatures = list(v1 = omic_signature_1, v2 = omic_signature_2, v3 = omic_signature_3)
+#'   omic_signatures = list(v1 = omic_signature_1, v2 = omic_signature_2, v3 = omic_signature_3),
+#'   value_col = c("score", "p_value")
 #' )
-#' dim(merged$matrix)
-#' merged$metadata[, c("signature_name", "organism", "phenotype", "n_features")]
-#' stats::cor(merged$matrix, use = "pairwise.complete.obs")
+#' names(merged$matrices)
+#' dim(merged$matrices$score)
+#' merged$metadata[, c("signature_name", "organism", "phenotype", "n_score", "n_p_value")]
+#' stats::cor(merged$matrices$score, use = "pairwise.complete.obs")
 #'
 #' \dontrun{
 #' conn_handler <- SigRepo::newConnHandler(
@@ -97,18 +120,19 @@
 #'   conn_handler = conn_handler,
 #'   signature_ids = c(12, 34),
 #'   signature_names = "my_signature",
-#'   value_col = "logfc",
+#'   value_col = c("logfc", "adj_p"),
 #'   features = "intersect"
 #' )
 #' merged$metadata$signature_id
 #'
-#' # Adjusted p-values: keep the most significant probe of a duplicated feature
+#' # Rank probes by adjusted p-value: keep each feature's most significant
+#' # probe, and take its logFC from the same row
 #' p <- SigRepo::mergeDifexp(
 #'   conn_handler = conn_handler,
 #'   signature_ids = c(12, 34),
-#'   value_col = "adj_p",
+#'   value_col = c("adj_p", "logfc"),
 #'   collapse = "min"
-#' )$matrix
+#' )
 #' }
 #'
 #' @export
@@ -125,6 +149,12 @@ mergeDifexp <- function(
 
   features <- base::match.arg(features)
   collapse <- base::match.arg(collapse)
+
+  value_col <- base::unique(base::as.character(value_col))
+  value_col <- value_col[!value_col %in% c(NA, "")]
+  if (base::length(value_col) == 0) {
+    base::stop("\n'value_col' must name at least one difexp column.\n")
+  }
 
   # Whether to print the diagnostic messages
   SigRepo::print_messages(verbose = verbose)
@@ -151,11 +181,12 @@ mergeDifexp <- function(
     base::stop("\nProvide signatures through 'signature_ids', 'signature_names' and/or 'omic_signatures'.\n")
   }
 
-  # One named numeric vector per usable signature: feature -> value. `kept`
-  # remembers which signatures made it, so their metadata can be lined up.
-  columns <- base::list()
+  # One features x value_col matrix per usable signature. `kept` remembers
+  # which signatures made it, so their metadata can be lined up.
+  tables <- base::list()
   kept <- base::integer()
   dropped <- base::character()
+  partial <- base::character()
   for (i in base::seq_along(sig_list)) {
     sig_name <- base::names(sig_list)[i]
     difexp <- sig_list[[i]]$difexp
@@ -163,38 +194,64 @@ mergeDifexp <- function(
       dropped <- c(dropped, base::sprintf("'%s' has no difexp table", sig_name))
       next
     }
-    missing_cols <- base::setdiff(c(feature_col, value_col), base::colnames(difexp))
-    if (base::length(missing_cols) > 0) {
+    if (!feature_col %in% base::colnames(difexp)) {
+      dropped <- c(dropped, base::sprintf("'%s' has no '%s' column in its difexp table", sig_name, feature_col))
+      next
+    }
+    available <- base::intersect(value_col, base::colnames(difexp))
+    if (base::length(available) == 0) {
       dropped <- c(dropped, base::sprintf(
-        "'%s' has no %s column in its difexp table", sig_name,
-        base::paste(base::sprintf("'%s'", missing_cols), collapse = " or ")
+        "'%s' has none of %s in its difexp table", sig_name,
+        base::paste(base::sprintf("'%s'", value_col), collapse = ", ")
       ))
       next
     }
-    columns[[base::length(columns) + 1L]] <- collapseDifexpValues(
+    missing_cols <- base::setdiff(value_col, available)
+    if (base::length(missing_cols) > 0) {
+      partial <- c(partial, base::sprintf(
+        "'%s' has no %s column; its column is NA there", sig_name,
+        base::paste(base::sprintf("'%s'", missing_cols), collapse = " or ")
+      ))
+    }
+    values <- base::vapply(
+      value_col,
+      function(col) if (col %in% available) base::as.numeric(difexp[[col]]) else base::rep(NA_real_, base::nrow(difexp)),
+      base::numeric(base::nrow(difexp))
+    )
+    values <- base::matrix(values, nrow = base::nrow(difexp), dimnames = base::list(NULL, value_col))
+    tables[[base::length(tables) + 1L]] <- collapseDifexpRows(
       feature = base::as.character(difexp[[feature_col]]),
-      value = base::as.numeric(difexp[[value_col]]),
+      values = values,
+      lead = available[1],
       collapse = collapse
     )
-    base::names(columns)[base::length(columns)] <- sig_name
+    base::names(tables)[base::length(tables)] <- sig_name
     kept <- c(kept, i)
   }
 
   if (base::length(dropped) > 0) {
-    if (base::length(columns) == 0) {
+    if (base::length(tables) == 0) {
       base::stop(
-        "\nNone of the signatures has a difexp table with '", feature_col, "' and '", value_col, "' columns:\n",
+        "\nNone of the signatures has a difexp table with a '", feature_col, "' column and any of ",
+        base::paste(base::sprintf("'%s'", value_col), collapse = ", "), ":\n",
         base::paste(dropped, collapse = "\n"), "\n"
       )
     }
     base::warning(
-      "Some signatures were left out of the merged matrix:\n",
+      "Some signatures were left out of the merged matrices:\n",
       base::paste(dropped, collapse = "\n"),
       call. = FALSE
     )
   }
+  if (base::length(partial) > 0) {
+    base::warning(
+      "Some signatures lack a requested column:\n",
+      base::paste(partial, collapse = "\n"),
+      call. = FALSE
+    )
+  }
 
-  feature_sets <- base::lapply(columns, base::names)
+  feature_sets <- base::lapply(tables, base::rownames)
   all_features <- if (features == "union") {
     base::Reduce(base::union, feature_sets)
   } else {
@@ -202,29 +259,37 @@ mergeDifexp <- function(
   }
 
   SigRepo::verbose(base::sprintf(
-    "Merging %d signature(s) over %d feature(s) (%s) by '%s'.\n",
-    base::length(columns), base::length(all_features), features, value_col
+    "Merging %d signature(s) over %d feature(s) (%s) by %s.\n",
+    base::length(tables), base::length(all_features), features,
+    base::paste(base::sprintf("'%s'", value_col), collapse = ", ")
   ))
 
-  merged <- base::vapply(columns, function(v) base::unname(v[all_features]), base::numeric(base::length(all_features)))
-  merged <- base::matrix(
-    merged,
-    nrow = base::length(all_features),
-    dimnames = base::list(all_features, base::names(columns))
-  )
+  n_features <- base::length(all_features)
+  matrices <- base::lapply(value_col, function(col) {
+    cells <- base::vapply(
+      tables,
+      function(tbl) base::unname(tbl[base::match(all_features, base::rownames(tbl)), col]),
+      base::numeric(n_features)
+    )
+    base::matrix(cells, nrow = n_features, dimnames = base::list(all_features, base::names(tables)))
+  })
+  base::names(matrices) <- value_col
+
+  counts <- base::lapply(matrices, function(m) base::colSums(!base::is.na(m)))
+  base::names(counts) <- base::paste0("n_", value_col)
 
   metadata <- difexpSignatureMetadata(
     signatures = sig_list[kept],
     signature_ids = resolved$ids[kept],
-    n_features = base::colSums(!base::is.na(merged))
+    counts = counts
   )
-  base::rownames(metadata) <- base::make.unique(base::colnames(merged))
+  base::rownames(metadata) <- base::make.unique(base::names(tables))
 
-  base::list(matrix = merged, metadata = metadata)
+  base::list(matrices = matrices, metadata = metadata)
 }
 
 
-#' Build the signature-level metadata table of a merged matrix
+#' Build the signature-level metadata table of merged matrices
 #'
 #' Flattens each signature's metadata list into one row: atomic fields of
 #' length one are kept as they are, longer atomic vectors are pasted with
@@ -234,12 +299,13 @@ mergeDifexp <- function(
 #'
 #' @param signatures List of OmicSignature objects, one per matrix column.
 #' @param signature_ids Character vector of database ids, NA where unknown.
-#' @param n_features Integer vector of non-NA cells per matrix column.
+#' @param counts Named list of per-signature counts, one integer vector per
+#'   matrix (`n_score`, `n_p_value`, ...), appended as the last columns.
 #' @return A data frame with one row per signature, columns
 #'   `signature_name`, `signature_id`, the flattened metadata fields in order
-#'   of first appearance, and `n_features`.
+#'   of first appearance, and the counts.
 #' @noRd
-difexpSignatureMetadata <- function(signatures, signature_ids, n_features) {
+difexpSignatureMetadata <- function(signatures, signature_ids, counts) {
   flat <- base::lapply(signatures, function(sig) {
     md <- sig$metadata
     if (!base::is.list(md)) {
@@ -252,7 +318,7 @@ difexpSignatureMetadata <- function(signatures, signature_ids, n_features) {
   })
 
   fields <- base::unique(base::unlist(base::lapply(flat, base::names), use.names = FALSE))
-  fields <- c("signature_name", base::setdiff(fields, c("signature_name", "signature_id")))
+  fields <- c("signature_name", base::setdiff(fields, c("signature_name", "signature_id", base::names(counts))))
 
   columns <- base::lapply(fields, function(field) {
     values <- base::lapply(flat, function(row) if (field %in% base::names(row)) row[[field]] else NA)
@@ -268,37 +334,65 @@ difexpSignatureMetadata <- function(signatures, signature_ids, n_features) {
   base::names(columns) <- fields
 
   metadata <- base::data.frame(columns, stringsAsFactors = FALSE, check.names = FALSE)
+  count_columns <- base::data.frame(
+    base::lapply(counts, function(n) base::as.integer(base::unname(n))),
+    check.names = FALSE
+  )
   base::cbind(
     metadata[, "signature_name", drop = FALSE],
     signature_id = base::suppressWarnings(base::as.integer(signature_ids)),
     metadata[, base::setdiff(fields, "signature_name"), drop = FALSE],
-    n_features = base::as.integer(n_features),
+    count_columns,
     stringsAsFactors = FALSE
   )
 }
 
 
-#' Reduce a difexp table to one value per feature
+#' Reduce a difexp table to one row per feature
 #'
 #' @param feature Character vector of feature identifiers, one per row.
-#' @param value Numeric vector of the values to keep, one per row.
+#' @param values Numeric matrix of the requested columns, one row per table
+#'   row; a column the table lacks is all NA.
+#' @param lead The column that chooses the row for "max_abs", "min" and
+#'   "first": the first requested column the table has.
 #' @param collapse "max_abs", "min", "mean" or "first".
-#' @return A named numeric vector, one entry per distinct feature, in order of
-#'   first appearance. Rows with an empty or missing feature are ignored.
+#' @return A numeric matrix with one row per distinct feature, in order of
+#'   first appearance (row names), and the columns of `values`. For
+#'   "max_abs", "min" and "first" every column comes from the one row chosen
+#'   by `lead`; when `lead` is NA on all of a feature's rows, its first row
+#'   is used. "mean" averages each column over the feature's rows. Rows with
+#'   an empty or missing feature are ignored.
 #' @noRd
-collapseDifexpValues <- function(feature, value, collapse) {
+collapseDifexpRows <- function(feature, values, lead, collapse) {
   keep <- !base::is.na(feature) & feature != ""
   feature <- feature[keep]
-  value <- value[keep]
-  groups <- base::split(value, base::factor(feature, levels = base::unique(feature)))
-  reducer <- switch(collapse,
-    max_abs = function(v) {
-      v <- v[!base::is.na(v)]
-      if (base::length(v) == 0) NA_real_ else v[base::which.max(base::abs(v))]
-    },
-    min = function(v) if (base::all(base::is.na(v))) NA_real_ else base::min(v, na.rm = TRUE),
-    mean = function(v) if (base::all(base::is.na(v))) NA_real_ else base::mean(v, na.rm = TRUE),
-    first = function(v) v[1]
-  )
-  base::vapply(groups, reducer, base::numeric(1))
+  values <- values[keep, , drop = FALSE]
+  groups <- base::split(base::seq_along(feature), base::factor(feature, levels = base::unique(feature)))
+
+  if (collapse == "mean") {
+    out <- base::t(base::vapply(groups, function(rows) {
+      block <- values[rows, , drop = FALSE]
+      base::vapply(base::seq_len(base::ncol(block)), function(j) {
+        v <- block[, j]
+        if (base::all(base::is.na(v))) NA_real_ else base::mean(v, na.rm = TRUE)
+      }, base::numeric(1))
+    }, base::numeric(base::ncol(values))))
+  } else {
+    lead_values <- values[, lead]
+    pick <- switch(collapse,
+      max_abs = function(rows) {
+        v <- lead_values[rows]
+        if (base::all(base::is.na(v))) rows[1] else rows[base::which.max(base::abs(v))]
+      },
+      min = function(rows) {
+        v <- lead_values[rows]
+        if (base::all(base::is.na(v))) rows[1] else rows[base::which.min(v)]
+      },
+      first = function(rows) rows[1]
+    )
+    chosen <- base::vapply(groups, pick, base::integer(1))
+    out <- values[chosen, , drop = FALSE]
+  }
+  out <- base::matrix(out, nrow = base::length(groups), dimnames = base::list(base::names(groups), base::colnames(values)))
+  out
 }

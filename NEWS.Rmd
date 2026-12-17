@@ -69,17 +69,25 @@ output: rmarkdown::github_document
 
 ## Breaking changes
 
-- `mergeDifexp()` returns a list of `matrix` and `metadata` instead of a
-  bare matrix (#282). `matrix` is the features x signatures matrix as
-  before; `metadata` is a data frame with one row per matrix column, in
-  column order, holding `signature_name`, the database `signature_id` (`NA`
-  for objects supplied directly), every scalar field of the signatures'
-  metadata (`organism`, `phenotype`, `platform`, `PMID`, cutoffs, ...; vector
-  fields such as `keywords` collapsed with `"; "`, nested lists such as
-  `others` left out) and `n_features`, the number of non-`NA` cells in that
-  column. The pair plays the role of a SummarizedExperiment's assay and
+- `mergeDifexp()` returns a list of `matrices` and `metadata` instead of a
+  bare matrix (#282, #300). `value_col` takes several columns, and
+  `matrices` holds one features x signatures matrix per column, named by it
+  (`res$matrices$score`, `res$matrices$p_value`), all with the same rows and
+  columns; a single column gives a list of one. A duplicated feature's row
+  is chosen once, by the first column (largest absolute score by default),
+  and every matrix takes its value from that row, so a cell's score and
+  p-value belong to the same probe; `collapse = "mean"` averages each column
+  instead. A signature lacking one of the columns keeps an all-`NA` column in
+  that matrix, with a warning. `metadata` is a data frame with one row per
+  signature, in column order, holding `signature_name`, the database
+  `signature_id` (`NA` for objects supplied directly), every scalar field of
+  the signatures' metadata (`organism`, `phenotype`, `platform`, `PMID`,
+  cutoffs, ...; vector fields such as `keywords` collapsed with `"; "`,
+  nested lists such as `others` left out) and one count per matrix,
+  `n_<value_col>`, the number of non-`NA` cells in that signature's column.
+  Together they play the role of a SummarizedExperiment's assays and
   `colData` while staying plain base R objects. Code that used the result as
-  a matrix needs `$matrix`.
+  a matrix needs `$matrices$score` (or the name of its `value_col`).
 - `addSignature()`, `updateSignature()` and `addCollection()` now enforce the
   phenotype rule (#291). For a `bi-directional` signature, `phenotype` must be
   exactly `<treatment> vs <control>`: the two `group_label` values joined by

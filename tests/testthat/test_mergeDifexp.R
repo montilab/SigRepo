@@ -72,7 +72,7 @@ mock_conn_handler <- base::list(dbname = "sigrepo", host = "mock", port = 3306, 
 test_that("the result is a feature-by-signature matrix with the union of features", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrices[[1]]
 
   expect_true(base::is.matrix(m))
   expect_type(m, "double")
@@ -87,7 +87,7 @@ test_that("the result is a feature-by-signature matrix with the union of feature
 test_that("unnamed objects are named by their signature_name", {
   sigs <- base::unname(toy_pair())
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrices[[1]]
 
   expect_equal(base::colnames(m), c("sigA", "sigB"))
 })
@@ -95,7 +95,7 @@ test_that("unnamed objects are named by their signature_name", {
 test_that("features = 'intersect' keeps only features present in every table", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs, features = "intersect")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs, features = "intersect")$matrices[[1]]
 
   expect_setequal(base::rownames(m), c("G1", "G3"))
   expect_false(base::anyNA(m))
@@ -106,7 +106,7 @@ test_that("features = 'intersect' keeps only features present in every table", {
 test_that("duplicate feature names collapse to the value with the largest absolute size by default", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrices[[1]]
 
   # G2 appears twice in sigA with scores -2 and 5.
   expect_equal(m["G2", "a"], 5)
@@ -116,7 +116,7 @@ test_that("duplicate feature names collapse to the value with the largest absolu
 test_that("collapse = 'mean' averages duplicate feature names", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs, collapse = "mean")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs, collapse = "mean")$matrices[[1]]
 
   expect_equal(m["G2", "a"], 1.5)
 })
@@ -124,7 +124,7 @@ test_that("collapse = 'mean' averages duplicate feature names", {
 test_that("collapse = 'first' keeps the first row of a duplicated feature", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs, collapse = "first")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs, collapse = "first")$matrices[[1]]
 
   expect_equal(m["G2", "a"], -2)
 })
@@ -132,7 +132,7 @@ test_that("collapse = 'first' keeps the first row of a duplicated feature", {
 test_that("collapse = 'min' keeps the smallest value of a duplicated feature", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs, collapse = "min")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs, collapse = "min")$matrices[[1]]
 
   expect_equal(m["G2", "a"], -2)
   expect_equal(m["G1", "a"], 1)
@@ -144,7 +144,7 @@ test_that("collapse = 'min' on a p-value column keeps the most significant probe
     p_value = c(0.5, 0.2, 0.001)
   ))
 
-  m <- SigRepo::mergeDifexp(omic_signatures = base::list(a = a), value_col = "p_value", collapse = "min")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = base::list(a = a), value_col = "p_value", collapse = "min")$matrices[[1]]
 
   expect_equal(m["G2", "a"], 0.001)
   expect_equal(m["G1", "a"], 0.5)
@@ -157,7 +157,7 @@ test_that("collapse = 'min' ignores NA values within a feature and returns NA wh
     p_value = c(NA, 0.3, NA, NA)
   ))
 
-  m <- SigRepo::mergeDifexp(omic_signatures = base::list(a = a), value_col = "p_value", collapse = "min")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = base::list(a = a), value_col = "p_value", collapse = "min")$matrices[[1]]
 
   expect_equal(m["G1", "a"], 0.3)
   expect_true(base::is.na(m["G2", "a"]))
@@ -168,7 +168,7 @@ test_that("collapse = 'min' ignores NA values within a feature and returns NA wh
 test_that("value_col picks another difexp column", {
   sigs <- toy_pair()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs, value_col = "logfc")$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs, value_col = "logfc")$matrices[[1]]
 
   expect_equal(m["G1", ], c(a = 0.5, b = -0.5))
 })
@@ -180,7 +180,7 @@ test_that("a signature whose difexp lacks value_col is dropped with a warning", 
   sigs$b$difexp <- difexp
 
   expect_warning(
-    m <- SigRepo::mergeDifexp(omic_signatures = sigs, value_col = "logfc")$matrix,
+    m <- SigRepo::mergeDifexp(omic_signatures = sigs, value_col = "logfc")$matrices[[1]],
     "b"
   )
   expect_equal(base::colnames(m), "a")
@@ -193,7 +193,7 @@ test_that("a signature without a difexp table is dropped with a warning", {
   no_difexp <- OmicSignature::OmicSignature$new(metadata = sigs$b$metadata, signature = sigs$b$signature)
   sigs$b <- no_difexp
 
-  expect_warning(m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrix, "b")
+  expect_warning(m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrices[[1]], "b")
   expect_equal(base::colnames(m), "a")
 })
 
@@ -216,7 +216,7 @@ test_that("it is an error when no signatures are given at all", {
 test_that("the bundled signatures merge into one matrix with every feature once", {
   sigs <- example_signatures()
 
-  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrix
+  m <- SigRepo::mergeDifexp(omic_signatures = sigs)$matrices[[1]]
 
   expect_equal(base::colnames(m), c("v1", "v2", "v3"))
   expect_setequal(base::rownames(m), base::unique(sigs$v1$difexp$feature_name))
@@ -234,7 +234,7 @@ test_that("signatures requested by id and name are fetched through getSignature"
   db <- mock_database(sigs, rows)
   testthat::local_mocked_bindings(searchSignature = db$search, getSignature = db$get, .package = "SigRepo")
 
-  m <- SigRepo::mergeDifexp(conn_handler = mock_conn_handler, signature_ids = 21, signature_names = "sigB")$matrix
+  m <- SigRepo::mergeDifexp(conn_handler = mock_conn_handler, signature_ids = 21, signature_names = "sigB")$matrices[[1]]
 
   expect_equal(base::colnames(m), c("sigA", "sigB"))
   expect_equal(base::length(db$calls$get), 2L)
@@ -253,8 +253,8 @@ test_that("the result is a list holding the matrix and a metadata table", {
   res <- SigRepo::mergeDifexp(omic_signatures = sigs)
 
   expect_type(res, "list")
-  expect_named(res, c("matrix", "metadata"))
-  expect_true(base::is.matrix(res$matrix))
+  expect_named(res, c("matrices", "metadata"))
+  expect_true(base::is.matrix(res$matrices[[1]]))
   expect_s3_class(res$metadata, "data.frame")
 })
 
@@ -263,11 +263,11 @@ test_that("metadata has one row per matrix column, in column order", {
 
   res <- SigRepo::mergeDifexp(omic_signatures = sigs)
 
-  expect_equal(base::nrow(res$metadata), base::ncol(res$matrix))
-  expect_equal(base::rownames(res$metadata), base::colnames(res$matrix))
+  expect_equal(base::nrow(res$metadata), base::ncol(res$matrices[[1]]))
+  expect_equal(base::rownames(res$metadata), base::colnames(res$matrices[[1]]))
   expect_equal(res$metadata$signature_name, c("sigA", "sigB"))
   expect_equal(base::colnames(res$metadata)[1:2], c("signature_name", "signature_id"))
-  expect_equal(utils::tail(base::colnames(res$metadata), 1), "n_features")
+  expect_equal(utils::tail(base::colnames(res$metadata), 1), "n_score")
 })
 
 test_that("scalar metadata fields become columns, vectors are collapsed and nested lists dropped", {
@@ -299,14 +299,14 @@ test_that("a field missing from one signature is NA for that signature", {
   expect_equal(md$batch, c("b1", NA))
 })
 
-test_that("n_features counts the non-missing cells of each signature's column", {
+test_that("n_score counts the non-missing cells of each signature's column", {
   sigs <- toy_pair()
 
   union <- SigRepo::mergeDifexp(omic_signatures = sigs)
   intersect <- SigRepo::mergeDifexp(omic_signatures = sigs, features = "intersect")
 
-  expect_equal(union$metadata$n_features, c(3L, 3L))
-  expect_equal(intersect$metadata$n_features, c(2L, 2L))
+  expect_equal(union$metadata$n_score, c(3L, 3L))
+  expect_equal(intersect$metadata$n_score, c(2L, 2L))
 })
 
 test_that("dropped signatures do not appear in the metadata", {
@@ -332,7 +332,119 @@ test_that("signature_id is filled for fetched signatures and NA for supplied one
     conn_handler = mock_conn_handler, signature_ids = 21, omic_signatures = base::list(local = sigs$b)
   )
 
-  expect_equal(base::colnames(res$matrix), c("sigA", "local"))
+  expect_equal(base::colnames(res$matrices[[1]]), c("sigA", "local"))
   expect_equal(res$metadata$signature_id, c(21L, NA))
   expect_equal(res$metadata$signature_name, c("sigA", "sigB"))
+})
+
+## Several value columns (#300) ####
+
+# sigA lists G2 twice: score -2 with p 0.001, and score 5 with p 0.2.
+probe_pair <- function(){
+  a <- toy_signature("sigA", toy_difexp(
+    probe_id = 1:4, feature_name = c("G1", "G2", "G3", "G2"),
+    score = c(1, -2, 3, 5), p_value = c(0.04, 0.001, 0.03, 0.2)
+  ))
+  b <- toy_signature("sigB", toy_difexp(
+    probe_id = 1:3, feature_name = c("G1", "G3", "G4"),
+    score = c(-1, 0.5, 2), p_value = c(0.5, 0.02, 0.01)
+  ))
+  base::list(a = a, b = b)
+}
+
+test_that("each value_col gets a matrix, all with the same rows and columns", {
+  res <- SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = c("score", "p_value", "logfc"))
+
+  expect_named(res$matrices, c("score", "p_value", "logfc"))
+  for (m in res$matrices) {
+    expect_true(base::is.matrix(m))
+    expect_identical(base::dimnames(m), base::dimnames(res$matrices$score))
+  }
+  expect_identical(base::rownames(res$matrices$score), c("G1", "G2", "G3", "G4"))
+  expect_identical(base::colnames(res$matrices$score), c("a", "b"))
+  expect_equal(res$matrices$p_value["G4", "b"], 0.01)
+  expect_true(base::is.na(res$matrices$p_value["G4", "a"]))
+})
+
+test_that("a single value_col still returns a list of matrices", {
+  res <- SigRepo::mergeDifexp(omic_signatures = probe_pair())
+  expect_named(res$matrices, "score")
+})
+
+test_that("every matrix takes a duplicated feature's value from the row the first column picks", {
+  by_score <- SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = c("score", "p_value"))
+  # max_abs on score keeps the score-5 row, so the p-value is that row's 0.2
+  expect_equal(by_score$matrices$score["G2", "a"], 5)
+  expect_equal(by_score$matrices$p_value["G2", "a"], 0.2)
+
+  by_p <- SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = c("p_value", "score"), collapse = "min")
+  # min on p-value keeps the p-0.001 row, so the score is that row's -2
+  expect_equal(by_p$matrices$p_value["G2", "a"], 0.001)
+  expect_equal(by_p$matrices$score["G2", "a"], -2)
+
+  first <- SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = c("score", "p_value"), collapse = "first")
+  expect_equal(first$matrices$score["G2", "a"], -2)
+  expect_equal(first$matrices$p_value["G2", "a"], 0.001)
+})
+
+test_that("collapse = 'mean' averages every column over a feature's rows", {
+  res <- SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = c("score", "p_value"), collapse = "mean")
+  expect_equal(res$matrices$score["G2", "a"], 1.5)
+  expect_equal(res$matrices$p_value["G2", "a"], 0.1005)
+})
+
+test_that("a signature lacking one column keeps an NA column in that matrix, with a warning", {
+  sigs <- probe_pair()
+  difexp <- sigs$b$difexp
+  difexp$p_value <- NULL
+  sigs$b$difexp <- difexp
+
+  expect_warning(
+    res <- SigRepo::mergeDifexp(omic_signatures = sigs, value_col = c("score", "p_value")),
+    "'b' has no 'p_value' column"
+  )
+  expect_identical(base::colnames(res$matrices$p_value), c("a", "b"))
+  expect_true(base::all(base::is.na(res$matrices$p_value[, "b"])))
+  expect_equal(res$matrices$score["G4", "b"], 2)
+  expect_equal(res$metadata$n_p_value, c(3L, 0L))
+  expect_equal(res$metadata$n_score, c(3L, 3L))
+})
+
+test_that("a signature lacking the first column picks rows by the next one it has", {
+  # Only sigB has a 't' column, so sigA's rows are chosen by p_value
+  sigs <- probe_pair()
+  difexp <- sigs$b$difexp
+  difexp$t <- difexp$score * 2
+  sigs$b$difexp <- difexp
+
+  res <- suppressWarnings(SigRepo::mergeDifexp(omic_signatures = sigs, value_col = c("t", "p_value"), collapse = "min"))
+  expect_equal(res$matrices$p_value["G2", "a"], 0.001)
+  expect_true(base::all(base::is.na(res$matrices$t[, "a"])))
+  expect_equal(res$matrices$t["G4", "b"], 4)
+})
+
+test_that("a signature with none of the value columns is left out", {
+  # Only sigA has 't' and 'u'
+  sigs <- probe_pair()
+  difexp <- sigs$a$difexp
+  difexp$t <- 1
+  difexp$u <- 2
+  sigs$a$difexp <- difexp
+
+  expect_warning(
+    res <- SigRepo::mergeDifexp(omic_signatures = sigs, value_col = c("t", "u")),
+    "'b' has none of"
+  )
+  expect_identical(base::colnames(res$matrices$t), "a")
+  expect_identical(res$metadata$signature_name, "sigA")
+})
+
+test_that("metadata ends with one count per matrix", {
+  res <- SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = c("score", "p_value"))
+  expect_identical(utils::tail(base::colnames(res$metadata), 2), c("n_score", "n_p_value"))
+  expect_equal(res$metadata$n_score, base::unname(base::colSums(!base::is.na(res$matrices$score))))
+})
+
+test_that("an empty value_col is an error", {
+  expect_error(SigRepo::mergeDifexp(omic_signatures = probe_pair(), value_col = character()), "value_col")
 })
