@@ -22,14 +22,18 @@
   genes (mouse p53 is `Tp53` in UniProt and `Trp53` in MGI), so such
   accessions resolve to a symbol but do not cross; on the development
   stack 76 percent of mouse proteomics symbols have an ortholog (#280).
-- `compareSignatures()` gains `map_orthologs` and `ortholog_target`.
-  With `map_orthologs = TRUE`, signatures from another organism are
+- `compareSignatures()` gains `map_orthologs`, `ortholog_target` and
+  `ortholog_ambiguity`. With `map_orthologs = TRUE`, signatures from another organism are
   translated onto the target organism’s id space before the comparison
   (Ensembl gene ids when the target signatures carry them, gene symbols
   otherwise, in which case target signatures with accession ids are
-  resolved to symbols as well). Each feature expands to all its
-  orthologs, duplicates within a signature collapse to the strongest
-  score, unmapped features are dropped and counted in the verbose
+  resolved to symbols as well). A feature with several orthologs keeps
+  only the best supported one (the highest `support_n`, ties to the
+  alphabetically first symbol); `ortholog_ambiguity = "unique"` keeps
+  only one to one orthologs and `"all"` maps a feature onto every
+  ortholog, which lets a gene family with many paralogs count several
+  times in an overlap (#305). Duplicates within a signature collapse to
+  the strongest score, unmapped features are dropped and counted in the verbose
   output, and translated copies are renamed with a `_to_<organism>`
   suffix. A signature that cannot be translated (none of its features
   map, or a bi-directional signature loses every feature of one

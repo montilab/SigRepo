@@ -337,3 +337,73 @@ test_that("a signature mapOrthologs() refuses is dropped with a warning, not the
   )
   expect_equal(nrow(counts_of(res)), 2)
 })
+
+## ortholog_ambiguity (#305) ####
+
+# Every mouse id has two orthologs: its "human" id (support 12) and a
+# paralog (support 3), so each feature is ambiguous.
+paralog_map <- function(conn_handler, ids, from, to, id_type, verbose) {
+  n <- length(ids)
+  data.frame(
+    query = rep(ids, each = 2), query_type = "ensembl", query_symbol = NA_character_, organism = to,
+    symbol = c(rbind(paste0("S_", ids), paste0("P_", ids))),
+    ensembl = c(rbind(humanize(ids), paste0("ENSG9", seq_len(n)))),
+    entrez = NA_character_, support_n = rep(c(12, 3), n), ambiguous = TRUE, stringsAsFactors = FALSE
+  )
+}
+
+mapped_features <- function(mode) {
+  ex <- load_examples()
+  testthat::local_mocked_bindings(mapOrthologs = paralog_map, .package = "SigRepo")
+  human <- human_copy(ex$m2)
+  suppressWarnings(utils::capture.output(
+    mapped <- SigRepo:::mapCompareSignatureOrganisms(
+      sig_lists = list(list(human = human, mouse = ex$m1), NULL), conn_handler = list(mock = TRUE),
+      ortholog_target = NULL, feature_col = "feature_name", score_col = "score", p_value_col = "p_value",
+      group_col = "group_label", ortholog_ambiguity = mode, verbose = FALSE
+    )
+  ))
+  list(mouse = ex$m1, mapped = mapped)
+}
+
+test_that("ortholog_ambiguity = 'best' maps each feature onto its best supported ortholog only", {
+  res <- mapped_features("best")
+  translated <- res$mapped[[1]][[2]]$signature$feature_name
+  expect_setequal(translated, humanize(res$mouse$signature$feature_name))
+})
+
+test_that("ortholog_ambiguity = 'all' maps each feature onto every ortholog", {
+  res <- mapped_features("all")
+  translated <- res$mapped[[1]][[2]]$signature$feature_name
+  expect_equal(length(translated), 2 * nrow(res$mouse$signature))
+  expect_true(all(humanize(res$mouse$signature$feature_name) %in% translated))
+})
+
+test_that("ortholog_ambiguity = 'unique' drops features with several orthologs", {
+  # Every feature is ambiguous, so nothing of the mouse signature maps and the
+  # self-comparison is left with one signature.
+  expect_error(mapped_features("unique"), "too few signatures remain")
+})
+
+test_that("compareSignatures defaults to 'best' and rejects an unknown mode", {
+  expect_identical(eval(formals(compareSignatures)$ortholog_ambiguity)[1], "best")
+  ex <- load_examples()
+  expect_error(
+    compareSignatures(conn_handler = list(mock = TRUE), omic_signatures = list(ex$m1, ex$m2),
+                      map_orthologs = TRUE, ortholog_ambiguity = "most"),
+    "should be one of"
+  )
+})
+
+test_that("the verbose report counts the features that had several orthologs", {
+  ex <- load_examples()
+  testthat::local_mocked_bindings(mapOrthologs = paralog_map, .package = "SigRepo")
+  human <- human_copy(ex$m2)
+  old <- getOption("verbose")
+  withr::defer(options(verbose = old))
+  msgs <- testthat::capture_messages(utils::capture.output(
+    compareSignatures(conn_handler = list(mock = TRUE), omic_signatures = list(human, ex$m1),
+                      method = "overlap", map_orthologs = TRUE, verbose = TRUE)
+  ))
+  expect_true(any(grepl("had several orthologs: kept the best supported one", msgs)), info = paste(msgs, collapse = " | "))
+})
